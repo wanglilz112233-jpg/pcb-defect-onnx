@@ -1,0 +1,15 @@
+# PKU-Market-PCB 数据集配置文件（YOLOv8 训练用）
+# 路径说明：train/val 都是相对于 path 的子目录
+
+path: ../datasets/pcb
+train: images/train
+val: images/val
+
+# 6 类常见 PCB 表面缺陷
+names:
+  0: missing_hole      # 缺孔
+  1: mouse_bite        # 鼠咬（边缘缺口）
+  2: open_circuit      # 开路（断线）
+  3: short             # 短路（连线）
+  4: spur              # 杂铜/毛刺
+  5: spurious_copper   # 余铜（多余铜皮）

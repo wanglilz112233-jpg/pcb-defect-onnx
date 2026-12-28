@@ -1,0 +1,28 @@
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# 数据集（体积大，不传 GitHub）
+datasets/
+*.zip
+*.tar.gz
+
+# 训练过程输出与权重（权重建议放 GitHub Releases，不直接塞仓库）
+runs/
+weights/*.pt
+weights/*.onnx
+weights/*.engine
+*.pt
+*.onnx
+
+# 推理临时结果图
+outputs/
+
+# IDE 与系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

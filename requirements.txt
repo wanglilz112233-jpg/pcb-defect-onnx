@@ -1,0 +1,10 @@
+# 云端训练与 ONNX 导出核心依赖
+# 注意：AutoDL 镜像通常已自带 PyTorch + CUDA，这里不重复强制覆盖 torch
+ultralytics>=8.3.0
+onnx>=1.16.0
+onnxslim>=0.1.34
+onnxruntime>=1.18.0
+opencv-python-headless>=4.9.0
+numpy>=1.24.0
+pyyaml>=6.0
+matplotlib>=3.7.0
