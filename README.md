@@ -17,6 +17,7 @@
 │   └── pcb.yaml            # 数据集类别与路径配置
 ├── scripts/
 │   ├── check_env.py        # 环境与 GPU 自检
+│   ├── download_data.py    # 国内镜像一键下载 PKU-Market-PCB 数据集
 │   ├── prepare_data.py     # 原始 VOC/YOLO 数据整理与 8:2 划分
 │   ├── train.py            # YOLOv8n 基线训练
 │   ├── export_onnx.py      # 导出 ONNX 并校验输入/输出张量
