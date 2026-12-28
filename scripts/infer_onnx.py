@@ -12,6 +12,7 @@
 """
 
 import argparse
+import os
 from pathlib import Path
 import time
 
@@ -151,16 +152,23 @@ def main():
     parser.add_argument("--iou", type=float, default=0.45, help="NMS IoU 阈值")
     parser.add_argument("--warmup", type=int, default=5, help="预热次数")
     parser.add_argument("--runs", type=int, default=20, help="测速循环次数")
+    parser.add_argument("--threads", type=int, default=4, help="CPU 推理线程数（限制为 4 可避免多核线程争抢）")
     args = parser.parse_args()
 
     image = cv2.imread(args.image)
     if image is None:
         raise FileNotFoundError(f"无法读取图片: {args.image}")
 
+    # 配置 ONNX Runtime 图优化与线程数（工程落地关键细节：防止多核机器线程过度竞争导致延迟飙升）
+    sess_opts = ort.SessionOptions()
+    sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    sess_opts.intra_op_num_threads = max(1, min(args.threads, os.cpu_count() or 4))
+    sess_opts.inter_op_num_threads = 1
+
     # 自动选择推理后端（有 GPU 就用 CUDA，没有就用 CPU）
     available = ort.get_available_providers()
     providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if "CUDAExecutionProvider" in available else ["CPUExecutionProvider"]
-    session = ort.InferenceSession(args.model, providers=providers)
+    session = ort.InferenceSession(args.model, sess_options=sess_opts, providers=providers)
     input_name = session.get_inputs()[0].name
 
     # 预处理
