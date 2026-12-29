@@ -18,8 +18,10 @@ weights/*.engine
 *.pt
 *.onnx
 
-# 推理临时结果图
+# 推理临时结果图与本地 C++ 构建产物
 outputs/
+cpp/build/
+cpp/dist/
 
 # IDE 与系统文件
 .vscode/

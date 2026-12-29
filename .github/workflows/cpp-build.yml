@@ -1,0 +1,60 @@
+name: C++ ONNX Runtime Build & Smoke Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download ONNX Runtime C++ SDK (v1.20.1 win-x64)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path deps | Out-Null
+          curl.exe -L --retry 3 -o deps/ort.zip https://github.com/microsoft/onnxruntime/releases/download/v1.20.1/onnxruntime-win-x64-1.20.1.zip
+          Expand-Archive -Path deps/ort.zip -DestinationPath deps -Force
+
+      - name: Download OpenCV C++ SDK (v4.10.0 win-x64)
+        shell: pwsh
+        run: |
+          curl.exe -L --retry 3 -o deps/opencv.exe https://github.com/opencv/opencv/releases/download/4.10.0/opencv-4.10.0-windows.exe
+          7z x deps/opencv.exe -odeps -y | Out-Null
+
+      - name: Configure and Build C++17 Engine (Release)
+        shell: pwsh
+        run: |
+          $ortDir = (Resolve-Path "deps/onnxruntime-win-x64-1.20.1").Path
+          $ocvDir = (Resolve-Path "deps/opencv/build").Path
+          cmake -B cpp/build -S cpp -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT="$ortDir" -DOpenCV_DIR="$ocvDir"
+          cmake --build cpp/build --config Release --parallel
+
+      - name: Smoke Test C++ Binary (Full & Sliced Fusion Modes)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path weights, outputs, pcb_infer_win64 | Out-Null
+          curl.exe -L --retry 3 -o weights/best.onnx https://github.com/wanglilz112233-jpg/pcb-defect-onnx/releases/download/v1.0.0/best.onnx
+
+          Copy-Item "cpp/build/Release/*" -Destination "pcb_infer_win64" -Recurse -Force
+          Get-ChildItem pcb_infer_win64
+
+          ./pcb_infer_win64/pcb_infer.exe --model weights/best.onnx --image assets/samples/sample_missing_hole.jpg --mode full --save outputs/ci_cpp_full.jpg --warmup 3 --runs 10
+          ./pcb_infer_win64/pcb_infer.exe --model weights/best.onnx --image assets/samples/sample_missing_hole.jpg --mode fusion --tile-w 2048 --tile-h 1080 --overlap 0.25 --save outputs/ci_cpp_fusion.jpg --warmup 2 --runs 5
+
+          if (-not (Test-Path outputs/ci_cpp_full.jpg)) { throw "Missing full mode output image!" }
+          if (-not (Test-Path outputs/ci_cpp_fusion.jpg)) { throw "Missing fusion mode output image!" }
+
+      - name: Upload Portable Windows x64 C++ Package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcb_infer_win64
+          path: |
+            pcb_infer_win64/*.exe
+            pcb_infer_win64/*.dll
+          if-no-files-found: error
