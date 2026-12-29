@@ -68,7 +68,7 @@
 │   ├── train.py            # YOLOv8n 基线训练入口
 │   ├── export_onnx.py      # 导出静态 ONNX、算子简化与张量形状校验
 │   └── infer_onnx.py       # 纯 OpenCV+NumPy ONNX 推理与延迟基准测试
-├── weights/                # 本地存放 best.pt 与 best.onnx（建议通过 GitHub Releases 发布）
+├── weights/                # 存放从 GitHub Releases (v1.0.0) 下载的 best.onnx / best.pt
 ├── requirements.txt
 └── README.md
 ```
@@ -78,7 +78,16 @@
 ## 5. 快速复现指南
 
 ### A. 仅运行本地 ONNX 推理与测速（无需 PyTorch / 无需 GPU）
+
+由于仓库 `.gitignore` 忽略了权重文件，克隆仓库后请先从 [GitHub Releases (`v1.0.0`)](https://github.com/wanglilz112233-jpg/pcb-defect-onnx/releases/tag/v1.0.0) 下载模型权重放入 `weights/` 目录：
+- [`best.onnx`](https://github.com/wanglilz112233-jpg/pcb-defect-onnx/releases/download/v1.0.0/best.onnx)（约 12.1 MB，本地推理必需）
+- [`best.pt`](https://github.com/wanglilz112233-jpg/pcb-defect-onnx/releases/download/v1.0.0/best.pt)（约 6.2 MB，如需重新导出 ONNX 或微调训练）
+
 ```bash
+# 1. 下载 ONNX 权重（Windows PowerShell / Linux / macOS 通用）
+curl -L -o weights/best.onnx https://github.com/wanglilz112233-jpg/pcb-defect-onnx/releases/download/v1.0.0/best.onnx
+
+# 2. 安装轻量推理依赖并运行
 pip install onnxruntime opencv-python numpy
 python scripts/infer_onnx.py \
   --model weights/best.onnx \
