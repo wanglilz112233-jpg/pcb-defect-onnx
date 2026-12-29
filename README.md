@@ -2,6 +2,7 @@
 
 [![C++ ONNX Runtime Build & Smoke Test](https://github.com/wanglilz112233-jpg/pcb-defect-onnx/actions/workflows/cpp-build.yml/badge.svg)](https://github.com/wanglilz112233-jpg/pcb-defect-onnx/actions/workflows/cpp-build.yml)
 [![Release v2.0.0](https://img.shields.io/github/v/release/wanglilz112233-jpg/pcb-defect-onnx)](https://github.com/wanglilz112233-jpg/pcb-defect-onnx/releases/tag/v2.0.0)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/wanglilz112233-jpg/pcb-defect-onnx/blob/main/notebooks/colab_train_v2_ablation.ipynb)
 
 基于 **YOLOv8n + ONNX Runtime (Python & C++17)** 的工业 PCB 表面微小缺陷检测与跨平台边缘部署闭环工程。  
 核心演进（**v1.0 → v2.0**）：
@@ -95,19 +96,24 @@
 │   ├── results/            # 推理可视化结果图与 v2_slicing_comparison.jpg 尺度对照实验图
 │   └── samples/            # 附带 3034x1586 高清测试样图（克隆仓库后可直接测推理）
 ├── configs/
-│   └── pcb.yaml            # 6 类 PCB 缺陷类别定义
+│   ├── pcb.yaml                 # 6 类 PCB 缺陷类别定义
+│   ├── yolov8n_p2.yaml          # 四检测头 (P2..P5) 高分辨率小目标网络配置
+│   └── yolov8n_p2_lite.yaml     # 轻量化 P2..P4 微小缺陷专用配置（新增 160x160 P2 头 + 裁剪冗余 P5，减参 ~65%）
 ├── cpp/
-│   ├── CMakeLists.txt      # 跨平台 C++17 CMake 构建脚本（自动拷贝 Windows 运行时 DLL）
-│   └── src/main.cpp        # 零 Python 依赖的 C++17 ONNX Runtime 单图/滑窗融合推理引擎
+│   ├── CMakeLists.txt           # 跨平台 C++17 CMake 构建脚本（自动拷贝 Windows 运行时 DLL）
+│   └── src/main.cpp             # 零 Python 依赖的 C++17 ONNX Runtime 单图/滑窗融合推理引擎
+├── notebooks/
+│   └── colab_train_v2_ablation.ipynb # Google Colab 免费 T4 一键防断连切片重训与 SCI 消融实验工作流
 ├── scripts/
-│   ├── check_env.py        # 环境与 GPU 自检脚本
-│   ├── download_data.py    # 国内镜像双通道断点续传下载脚本
-│   ├── prepare_data.py     # Pascal VOC / YOLO 格式自动转换与 8:2 划分
-│   ├── slice_dataset.py    # [v2.0] 高清大图训练集离线滑窗切块与负样本控比脚本
-│   ├── train.py            # YOLOv8n 训练入口
-│   ├── export_onnx.py      # 导出静态 ONNX、算子简化与张量形状校验
-│   ├── infer_onnx.py       # 纯 OpenCV+NumPy 单图 ONNX 推理基线脚本
-│   └── infer_sliced_onnx.py# [v2.0] 保长宽比多尺度滑窗融合推理与三联对照实验脚本
+│   ├── check_env.py             # 环境与 GPU 自检脚本
+│   ├── download_data.py         # 海外 Colab (HuggingFace 直连) + 国内双源自适应高速下载脚本
+│   ├── prepare_data.py          # Pascal VOC / YOLO 格式自动转换与 8:2 划分
+│   ├── slice_dataset.py         # 高清大图训练集离线 640x640 滑窗切块与负样本控比脚本
+│   ├── train.py                 # 支持 Google Drive 断点续训及 P2-Lite / NWD Loss 切换的训练入口
+│   ├── eval_full_board.py       # 138 张 3034x1586 完整原图同口径滑窗回拼 mAP 公平评测器
+│   ├── export_onnx.py           # 导出静态 ONNX、算子简化与张量形状校验
+│   ├── infer_onnx.py            # 纯 OpenCV+NumPy 单图 ONNX 推理基线脚本
+│   └── infer_sliced_onnx.py     # 保长宽比多尺度滑窗融合推理与三联对照实验脚本
 ├── weights/                # 存放从 GitHub Releases 下载的 best.onnx / best.pt
 ├── requirements.txt
 └── README.md
@@ -162,6 +168,17 @@ cmake -B cpp/build -S cpp -DCMAKE_BUILD_TYPE=Release \
   -DOpenCV_DIR=/path/to/opencv/build
 cmake --build cpp/build --config Release --parallel
 ```
+
+### D. Google Colab 免费 T4 零成本切片重训与 `P2-Lite + NWD` 消融实验
+
+点击仓库顶部的 **[Open in Colab](https://colab.research.google.com/github/wanglilz112233-jpg/pcb-defect-onnx/blob/main/notebooks/colab_train_v2_ablation.ipynb)** 徽章即可一键打开完整防断连工作流：
+1. **本地 SSD 极速切块 + Google Drive 实时断点续训**：数据集高速拉取至 `/content/` 本地 SSD 并切分为原生 `640×640` 子图，训练存档实时写入 Google Drive，断连重连后通过 `--auto-resume` 自动从 `last.pt` 无缝续训；
+2. **四组可插拔消融实验矩阵**（专攻 `spur` 与 `mouse_bite` 微小缺陷）：
+   - `Exp1`: `YOLOv8n` 原生 `640×640` 切片重训（`--arch baseline --loss ciou`，消除尺度失配误报）
+   - `Exp2`: `+ P2-Lite` 轻量化高分头（`--arch p2_lite --loss ciou`，新增 `160×160` 浅层特征头并裁剪冗余 `P5` 层，减参约 **65%**）
+   - `Exp3`: `+ NWD Loss` 微小目标损失（`--arch baseline --loss nwd`，归一化高斯 Wasserstein 距离混合损失）
+   - `Exp4`: `+ P2-Lite + NWD Loss` 完整改进模型（`--arch p2_lite --loss nwd`）
+3. **138 张完整大图同口径公平统考（`scripts/eval_full_board.py`）**：所有切片训练模型均回到原始 138 张 `3034×1586` 未切片验证集（584 个真框）上执行 `640×640` 滑窗回拼评测，输出严谨可对比的论文 Markdown 指标表，导出的静态 ONNX 可直接无缝接入 `cpp/dist/pcb_infer.exe`（动态兼容 `8,400` 与 `33,600` 锚框输出）。
 
 ---
 
