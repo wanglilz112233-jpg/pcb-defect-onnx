@@ -39,6 +39,11 @@ from infer_sliced_onnx import CLASSES, run_inference_pipeline  # noqa: E402
 
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".bmp"}
 
+CLASS_PRESETS = {
+    "pku": ["missing_hole", "mouse_bite", "open_circuit", "short", "spur", "spurious_copper"],
+    "deeppcb": ["open", "short", "mousebite", "spur", "copper", "pin_hole"],
+}
+
 
 def load_gt_boxes(label_path: Path, img_w: int, img_h: int) -> np.ndarray:
     """读取原图 YOLO 标签并转为 [N, 5] float64 数组: [cls_id, x1, y1, x2, y2]。"""
@@ -242,7 +247,17 @@ def main():
     parser.add_argument("--threads", type=int, default=4, help="CPU 推理线程数")
     parser.add_argument("--title", type=str, default="", help="Markdown 报告标题")
     parser.add_argument("--save-md", type=str, default="", help="可选：将 Markdown 结果表保存至指定文件")
+    parser.add_argument(
+        "--preset",
+        type=str,
+        choices=sorted(CLASS_PRESETS.keys()),
+        default="pku",
+        help="类别名预设: pku=PKU-Market-PCB(默认), deeppcb=DeepPCB (只影响报告里的类别名)",
+    )
     args = parser.parse_args()
+
+    global CLASSES
+    CLASSES = CLASS_PRESETS[args.preset]
 
     img_dir = args.val_dir / "images" / args.split
     lbl_dir = args.val_dir / "labels" / args.split

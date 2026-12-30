@@ -1,0 +1,17 @@
+# DeepPCB 公开基准数据集配置 (Tang et al., 2019)
+# 规模: 1,500 对 640x640 线阵相机二值化 PCB 图像 (官方固定划分: trainval=1,000 张, test=500 张)
+# 用途: 作为 SCI 论文第 2 个独立传感器模态验证数据集，与 PKU-Market-PCB (面阵彩色 3034x1586) 形成互补验证
+
+path: datasets/deeppcb
+train: images/train
+val: images/val
+
+# 官方 1..6 类别严格映射为 YOLO 0..5 索引:
+# 1-open -> 0, 2-short -> 1, 3-mousebite -> 2, 4-spur -> 3, 5-copper -> 4, 6-pin-hole -> 5
+names:
+  0: open
+  1: short
+  2: mousebite
+  3: spur
+  4: copper
+  5: pin_hole

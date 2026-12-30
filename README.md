@@ -96,21 +96,24 @@
 │   ├── results/            # 推理可视化结果图与 v2_slicing_comparison.jpg 尺度对照实验图
 │   └── samples/            # 附带 3034x1586 高清测试样图（克隆仓库后可直接测推理）
 ├── configs/
-│   ├── pcb.yaml                 # 6 类 PCB 缺陷类别定义
+│   ├── pcb.yaml                 # PKU-Market-PCB (面阵彩色 3034x1586) 6 类缺陷配置
+│   ├── deeppcb.yaml             # DeepPCB (线阵二值 640x640, 1000/500 官方划分) 第 2 基准数据集配置
 │   ├── yolov8n_p2.yaml          # 四检测头 (P2..P5) 高分辨率小目标网络配置
 │   └── yolov8n_p2_lite.yaml     # 轻量化 P2..P4 微小缺陷专用配置（新增 160x160 P2 头 + 裁剪冗余 P5，减参 ~65%）
 ├── cpp/
 │   ├── CMakeLists.txt           # 跨平台 C++17 CMake 构建脚本（自动拷贝 Windows 运行时 DLL）
 │   └── src/main.cpp             # 零 Python 依赖的 C++17 ONNX Runtime 单图/滑窗融合推理引擎
 ├── notebooks/
-│   └── colab_train_v2_ablation.ipynb # Google Colab 免费 T4 一键防断连切片重训与 SCI 消融实验工作流
+│   └── colab_train_v2_ablation.ipynb # Google Colab 免费 T4 一键防断连重训、双数据集验证与 Grad-CAM 工作流
 ├── scripts/
 │   ├── check_env.py             # 环境与 GPU 自检脚本
 │   ├── download_data.py         # 海外 Colab (HuggingFace 直连) + 国内双源自适应高速下载脚本
-│   ├── prepare_data.py          # Pascal VOC / YOLO 格式自动转换与 8:2 划分
+│   ├── prepare_data.py          # PKU-Market-PCB 格式自动转换与 8:2 划分
+│   ├── prepare_deeppcb.py       # DeepPCB 官方仓库一键拉取与 1000/500 标准 YOLO 转换脚本
 │   ├── slice_dataset.py         # 高清大图训练集离线 640x640 滑窗切块与负样本控比脚本
 │   ├── train.py                 # 支持 Google Drive 断点续训及 P2-Lite / NWD Loss 切换的训练入口
-│   ├── eval_full_board.py       # 138 张 3034x1586 完整原图同口径滑窗回拼 mAP 公平评测器
+│   ├── eval_full_board.py       # 支持 PKU 整图滑窗回拼与 DeepPCB 双预设的公平 mAP 评测器
+│   ├── paper_visualize.py       # 论文级对比配图生成器 (.pt 真实 Grad-CAM / .onnx 共享色标响应图 + ROI 局部特写)
 │   ├── export_onnx.py           # 导出静态 ONNX、算子简化与张量形状校验
 │   ├── infer_onnx.py            # 纯 OpenCV+NumPy 单图 ONNX 推理基线脚本
 │   └── infer_sliced_onnx.py     # 保长宽比多尺度滑窗融合推理与三联对照实验脚本
@@ -178,7 +181,20 @@ cmake --build cpp/build --config Release --parallel
    - `Exp2`: `+ P2-Lite` 轻量化高分头（`--arch p2_lite --loss ciou`，新增 `160×160` 浅层特征头并裁剪冗余 `P5` 层，减参约 **65%**）
    - `Exp3`: `+ NWD Loss` 微小目标损失（`--arch baseline --loss nwd`，归一化高斯 Wasserstein 距离混合损失）
    - `Exp4`: `+ P2-Lite + NWD Loss` 完整改进模型（`--arch p2_lite --loss nwd`）
-3. **138 张完整大图同口径公平统考（`scripts/eval_full_board.py`）**：所有切片训练模型均回到原始 138 张 `3034×1586` 未切片验证集（584 个真框）上执行 `640×640` 滑窗回拼评测，输出严谨可对比的论文 Markdown 指标表，导出的静态 ONNX 可直接无缝接入 `cpp/dist/pcb_infer.exe`（动态兼容 `8,400` 与 `33,600` 锚框输出）。
+3. **138 张完整大图同口径公平统考（`scripts/eval_full_board.py`）**：所有切片训练模型均回到原始 138 张 `3034×1586` 未切片验证集（584 个真框）上执行 `640×640` 滑窗回拼评测，输出严谨可对比的论文 Markdown 指标表，导出的静态 ONNX 可直接无缝接入 `cpp/dist/pcb_infer.exe`（动态兼容 `8,400` 与 `33,600` 锚框输出）；
+4. **第 2 基准数据集 `DeepPCB` 泛化验证（`scripts/prepare_deeppcb.py`）**：在 Colab Notebook 第 8~10 步一键拉取官方 `DeepPCB`（1,500 张 `640×640` 线阵相机二值化图像，严格遵循官方 `trainval=1,000 / test=500` 划分并自动剔除 `_temp.jpg` 无缺陷模板），验证模型跨传感器模态的泛化性能；
+5. **论文级热力图与 ROI 局部特写对比配图（`scripts/paper_visualize.py`）**：传入 `.pt` 权重时自动挂载反向传播梯度钩子绘制颈部 **真实 Grad-CAM**，传入 `.onnx` 权重时绘制共享色标归一化 **检测头置信度响应图**，并自动截取高分/差异缺陷生成局部放大特写：
+
+![v2_paper_heatmap_comparison](assets/results/v2_paper_heatmap_comparison.jpg)
+
+```bash
+# 本地零 PyTorch 生成共享色标响应图 + ROI 局部特写对比图
+python scripts/paper_visualize.py \
+  --image assets/samples/sample_missing_hole.jpg \
+  --model-a weights/best.onnx --mode-a full --label-a "Baseline: Full-Image 640" \
+  --model-b weights/best.onnx --mode-b fusion --label-b "Ours: Aspect-Preserving Fusion" \
+  --out assets/results/v2_paper_heatmap_comparison.jpg
+```
 
 ---
 
