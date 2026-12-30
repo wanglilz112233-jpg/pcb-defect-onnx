@@ -11,9 +11,16 @@ ONNX 模型导出与校验脚本 (export_onnx.py)
 import argparse
 from pathlib import Path
 import shutil
+import sys
 
 import onnx
 from ultralytics import YOLO
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from custom_modules import register_custom_modules  # noqa: E402
 
 
 def main():
@@ -28,6 +35,7 @@ def main():
     if not weights_path.exists():
         raise FileNotFoundError(f"找不到权重文件: {weights_path}")
 
+    register_custom_modules()
     print(f"正在加载模型: {weights_path}")
     model = YOLO(str(weights_path))
 

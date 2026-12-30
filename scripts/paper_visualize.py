@@ -213,6 +213,12 @@ def run_visual_analysis(
     in_name = ""
 
     if is_pt:
+        try:
+            from custom_modules import register_custom_modules
+
+            register_custom_modules()
+        except Exception:
+            pass
         from ultralytics import YOLO
 
         pt_model = YOLO(model_path)

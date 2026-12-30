@@ -22,31 +22,46 @@ v2.0 新增特性（专为 Google Colab 免费 T4 防断连与消融实验设计
 import argparse
 from pathlib import Path
 import shutil
+import sys
 
 import torch
 import yaml
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from custom_modules import register_custom_modules  # noqa: E402
 
 ARCH_MAP = {
     "baseline": None,  # 直接加载官方预训练结构 yolov8n.pt
     "p2": "configs/yolov8n_p2.yaml",
     "p2_lite": "configs/yolov8n_p2_lite.yaml",
+    "spd_pconv": "configs/yolov8n_spd_pconv.yaml",  # v3 主模型: SPD(P2)无损注入 + PConv颈部 + Slim-P5 (保持极速 8400 锚框)
 }
 
 _NWD_PATCHED = False
 _CACHED_STRIDE_TENSOR = None
 
 
-def enable_nwd_loss(alpha: float = 0.5, nwd_c: float = 12.8) -> None:
+def enable_nwd_loss(
+    alpha: float = 0.35,
+    nwd_c: float = 12.8,
+    scale_aware: bool = False,
+    scale_tau: float = 24.0,
+) -> None:
     """
     运行时无侵入注入 NWD (Normalized Gaussian Wasserstein Distance) 微小目标回归损失：
-      L_box = (1 - alpha) * L_CIoU + alpha * L_NWD
-    参考文献: Wang et al., "A Normalized Gaussian Wasserstein Distance for Tiny Object Detection"
+      - 固定混合模式 (scale_aware=False): L_box = (1 - alpha) * L_CIoU + alpha * L_NWD
+      - 尺度自适应模式 (scale_aware=True): w_i = alpha * exp(-Area_gt_px / tau^2)，
+        仅对亚毫米级微小框施加平滑 Wasserstein 梯度辅助，中大框自动退化为纯 CIoU，防止掉 mAP@0.5:0.95！
     """
     global _NWD_PATCHED
     if _NWD_PATCHED:
         return
 
     import ultralytics.utils.loss as uloss
+    from ultralytics.utils.metrics import bbox_iou
     import ultralytics.utils.tal as utal
 
     # 1. 钩住 make_anchors 缓存当前前向传播每个 anchor 对应的像素步幅 (4 / 8 / 16 / 32)，
@@ -121,16 +136,24 @@ def enable_nwd_loss(alpha: float = 0.5, nwd_c: float = 12.8) -> None:
         w2_sq = (pcx - tcx).pow(2) + (pcy - tcy).pow(2) + ((pw - tw).pow(2) + (ph - th).pow(2)) * 0.25
         nwd = torch.exp(-torch.sqrt(w2_sq + 1e-7) / nwd_c)
 
-        weight = target_scores.sum(-1)[fg_mask].unsqueeze(-1)
         denom = torch.clamp(target_scores_sum, min=1.0) if torch.is_tensor(target_scores_sum) else max(float(target_scores_sum), 1.0)
-        loss_nwd = ((1.0 - nwd.unsqueeze(-1)) * weight).sum() / denom
-
-        loss_box = (1.0 - alpha) * loss_ciou + alpha * loss_nwd
+        if scale_aware:
+            iou = bbox_iou(pred_bboxes[fg_mask], target_bboxes[fg_mask], xywh=False, CIoU=True).view(-1)
+            area_px = (tw * th).detach()
+            w_nwd = alpha * torch.exp(-area_px / (scale_tau * scale_tau))
+            per_box = (1.0 - w_nwd) * (1.0 - iou) + w_nwd * (1.0 - nwd)
+            weight_1d = target_scores.sum(-1)[fg_mask]
+            loss_box = (per_box * weight_1d).sum() / denom
+        else:
+            weight = target_scores.sum(-1)[fg_mask].unsqueeze(-1)
+            loss_nwd = ((1.0 - nwd.unsqueeze(-1)) * weight).sum() / denom
+            loss_box = (1.0 - alpha) * loss_ciou + alpha * loss_nwd
         return loss_box, loss_dfl
 
     uloss.BboxLoss.forward = nwd_bbox_forward
     _NWD_PATCHED = True
-    print(f"[NWD Loss 已激活] 混合权重 alpha={alpha} (CIoU={1.0 - alpha:.2f} + NWD={alpha:.2f}), 尺度常数 C={nwd_c} px")
+    mode_desc = f"Scale-Aware 自适应 (alpha_max={alpha}, tau={scale_tau}px)" if scale_aware else f"固定混合 (alpha={alpha})"
+    print(f"[NWD Loss 已激活] 模式={mode_desc}, 尺度常数 C={nwd_c} px", flush=True)
 
 
 def build_resolved_data_yaml(yaml_path: Path, dataset_dir: Path, save_dir: Path) -> Path:
@@ -151,14 +174,21 @@ def main():
     parser.add_argument(
         "--arch",
         type=str,
-        choices=["baseline", "p2", "p2_lite"],
+        choices=["baseline", "p2", "p2_lite", "spd_pconv"],
         default="baseline",
-        help="网络结构: baseline=原版YOLOv8n, p2=四头P2..P5, p2_lite=轻量化P2..P4(减参65%, 推荐论文主模型)",
+        help="网络结构: baseline=YOLOv8n, spd_pconv=v3主模型(SPD无损P2+PConv+SlimP5), p2_lite=P2..P4, p2=四头P2..P5",
     )
     parser.add_argument("--pretrained", type=str, default="yolov8n.pt", help="迁移学习预训练权重")
-    parser.add_argument("--loss", type=str, choices=["ciou", "nwd"], default="ciou", help="回归损失: ciou=默认, nwd=CIoU+NWD微小目标混合损失")
-    parser.add_argument("--nwd-alpha", type=float, default=0.5, help="NWD 混合比例 (0~1, 默认 0.5)")
+    parser.add_argument(
+        "--loss",
+        type=str,
+        choices=["ciou", "nwd", "scale_nwd"],
+        default="ciou",
+        help="回归损失: ciou=默认, nwd=固定混合NWD, scale_nwd=尺度自适应NWD(推荐v3主模型，保小目标且不掉mAP50-95)",
+    )
+    parser.add_argument("--nwd-alpha", type=float, default=0.35, help="NWD 权重上限 (scale_nwd 默认 0.35; 固定 nwd 可设 0.5)")
     parser.add_argument("--nwd-c", type=float, default=12.8, help="NWD 高斯尺度常数 C (像素单位, 默认 12.8)")
+    parser.add_argument("--nwd-tau", type=float, default=24.0, help="Scale-NWD 面积衰减特征尺度 tau (像素, 默认 24.0)")
     parser.add_argument("--epochs", type=int, default=100, help="训练总轮数")
     parser.add_argument("--imgsz", type=int, default=640, help="输入尺寸")
     parser.add_argument("--batch", type=int, default=16, help="Batch 大小 (Colab T4 16GB 用 16 或 32 均很稳)")
@@ -172,6 +202,8 @@ def main():
 
     from ultralytics import YOLO
 
+    register_custom_modules()
+
     dataset_dir = Path(args.dataset_dir)
     if not (dataset_dir / "images" / "train").exists():
         raise FileNotFoundError(
@@ -180,7 +212,9 @@ def main():
         )
 
     if args.loss == "nwd":
-        enable_nwd_loss(alpha=args.nwd_alpha, nwd_c=args.nwd_c)
+        enable_nwd_loss(alpha=args.nwd_alpha, nwd_c=args.nwd_c, scale_aware=False)
+    elif args.loss == "scale_nwd":
+        enable_nwd_loss(alpha=args.nwd_alpha, nwd_c=args.nwd_c, scale_aware=True, scale_tau=args.nwd_tau)
 
     exp_dir = Path(args.project) / args.name
     last_ckpt = exp_dir / "weights" / "last.pt"
