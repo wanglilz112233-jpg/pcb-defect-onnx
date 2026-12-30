@@ -120,8 +120,8 @@ def enable_nwd_loss(
         else:
             s_fg = 8.0
 
-        p_px = pred_bboxes[fg_mask] * s_fg
-        t_px = target_bboxes[fg_mask] * s_fg
+        p_px = pred_bboxes[fg_mask].float() * (s_fg.float() if torch.is_tensor(s_fg) else float(s_fg))
+        t_px = target_bboxes[fg_mask].float() * (s_fg.float() if torch.is_tensor(s_fg) else float(s_fg))
 
         pw = (p_px[:, 2] - p_px[:, 0]).clamp(min=1e-4)
         ph = (p_px[:, 3] - p_px[:, 1]).clamp(min=1e-4)
@@ -190,6 +190,12 @@ def main():
     parser.add_argument("--nwd-c", type=float, default=12.8, help="NWD 高斯尺度常数 C (像素单位, 默认 12.8)")
     parser.add_argument("--nwd-tau", type=float, default=24.0, help="Scale-NWD 面积衰减特征尺度 tau (像素, 默认 24.0)")
     parser.add_argument("--epochs", type=int, default=100, help="训练总轮数")
+    parser.add_argument(
+        "--patience",
+        type=int,
+        default=100,
+        help="早停容忍轮数 (默认 100 即跑满 100 轮，确保完整经历最后 10 轮 close_mosaic 边框精修；设 0 同样禁用早停)",
+    )
     parser.add_argument("--imgsz", type=int, default=640, help="输入尺寸")
     parser.add_argument("--batch", type=int, default=16, help="Batch 大小 (Colab T4 16GB 用 16 或 32 均很稳)")
     parser.add_argument("--workers", type=int, default=2, help="DataLoader 进程数 (Colab 双核 CPU 建议设 2 避免共享内存爆掉)")
@@ -265,7 +271,7 @@ def main():
             batch=args.batch,
             device=args.device,
             workers=args.workers,
-            patience=25,
+            patience=args.patience,
             project=args.project,
             name=args.name,
             exist_ok=True,
