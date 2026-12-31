@@ -20,6 +20,8 @@ v2.0 新增特性（专为 Google Colab 免费 T4 防断连与消融实验设计
 """
 
 import argparse
+from datetime import datetime
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -178,7 +180,14 @@ def main():
         default="baseline",
         help="网络结构: baseline=YOLOv8n, spd_pconv=v3主模型(SPD无损P2+PConv+SlimP5), p2_lite=P2..P4, p2=四头P2..P5",
     )
+    parser.add_argument(
+        "--model-cfg",
+        type=str,
+        default="",
+        help="可选：显式指定横向对比模型权重或 YAML（如 yolov5nu.pt, yolov9t.pt, yolov10n.pt, yolo11n.pt）；设置后优先于 --arch",
+    )
     parser.add_argument("--pretrained", type=str, default="yolov8n.pt", help="迁移学习预训练权重")
+    parser.add_argument("--seed", type=int, default=0, help="训练随机种子（与已有实验默认 0 保持一致；多种子推荐 0, 42, 123）")
     parser.add_argument(
         "--loss",
         type=str,
@@ -225,15 +234,26 @@ def main():
     exp_dir = Path(args.project) / args.name
     last_ckpt = exp_dir / "weights" / "last.pt"
     best_ckpt = exp_dir / "weights" / "best.pt"
+    done_marker = exp_dir / "DONE.json"
     resolved_yaml = build_resolved_data_yaml(Path(args.data), dataset_dir, Path("runs"))
 
     print("=" * 68)
     print("启动 PCB 缺陷检测训练 / 消融实验")
     print(f"数据集目录 : {dataset_dir.resolve()}")
-    print(f"网络架构   : {args.arch} | 损失函数: {args.loss.upper()}")
-    print(f"训练超参   : epochs={args.epochs} | imgsz={args.imgsz} | batch={args.batch} | workers={args.workers}")
+    print(f"网络架构   : {args.model_cfg or args.arch} | 损失函数: {args.loss.upper()} | seed={args.seed}")
+    print(f"训练超参   : epochs={args.epochs} | patience={args.patience} | imgsz={args.imgsz} | batch={args.batch} | workers={args.workers}")
     print(f"保存路径   : {exp_dir.resolve()}")
     print("=" * 68)
+
+    # 优先检查显式完成标记 DONE.json（彻底防止早停模型因 done_epoch < epochs-1 被误判为未训完）
+    if args.auto_resume and done_marker.exists() and best_ckpt.exists():
+        print(f"[跳过已完成实验] 检测到完成标记 {done_marker} 与最佳权重 {best_ckpt}。")
+        if args.export_out:
+            out_pt = Path(args.export_out)
+            out_pt.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(best_ckpt, out_pt)
+            print(f"已同步最佳权重至: {out_pt.resolve()}")
+        return
 
     # 检查是否可以断点续训（Colab 防掉线核心逻辑）
     resuming = False
@@ -254,12 +274,20 @@ def main():
             return
 
     if not resuming:
-        arch_yaml = ARCH_MAP[args.arch]
-        if arch_yaml is None:
-            model = YOLO(args.pretrained)
+        if args.model_cfg:
+            if args.model_cfg.endswith(".yaml"):
+                model = YOLO(args.model_cfg)
+                if args.pretrained:
+                    model = model.load(args.pretrained)
+            else:
+                model = YOLO(args.model_cfg)
         else:
-            # 从自定义 YAML 构建 P2 / P2-Lite 结构，并迁移官方 yolov8n.pt 匹配的骨干层权重
-            model = YOLO(arch_yaml).load(args.pretrained)
+            arch_yaml = ARCH_MAP[args.arch]
+            if arch_yaml is None:
+                model = YOLO(args.pretrained)
+            else:
+                # 从自定义 YAML 构建 P2 / P2-Lite / SPD-PConv 结构，并迁移官方 yolov8n.pt 匹配的骨干层权重
+                model = YOLO(arch_yaml).load(args.pretrained)
 
     if resuming:
         results = model.train(resume=True)
@@ -272,6 +300,8 @@ def main():
             device=args.device,
             workers=args.workers,
             patience=args.patience,
+            seed=args.seed,
+            deterministic=True,
             project=args.project,
             name=args.name,
             exist_ok=True,
@@ -282,11 +312,31 @@ def main():
 
     final_best = Path(results.save_dir) / "weights" / "best.pt"
     if final_best.exists():
+        # 写入 DONE.json，供后续 --auto-resume 精确跳过已完成（含早停完成）的实验
+        done_payload = {
+            "exp_name": args.name,
+            "arch": args.arch,
+            "model_cfg": args.model_cfg,
+            "pretrained": args.pretrained,
+            "loss": args.loss,
+            "seed": args.seed,
+            "epochs": args.epochs,
+            "patience": args.patience,
+            "imgsz": args.imgsz,
+            "batch": args.batch,
+            "best_pt": str(final_best.resolve()),
+            "finished_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        (Path(results.save_dir) / "DONE.json").write_text(
+            json.dumps(done_payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
         default_dst = Path(args.export_out) if args.export_out else (Path("weights") / f"best_{args.name}.pt")
         default_dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(final_best, default_dst)
         print("=" * 68)
         print(f"训练完成！云盘/实验目录最佳权重: {final_best.resolve()}")
+        print(f"已写入完成标记: {(Path(results.save_dir) / 'DONE.json').resolve()}")
         print(f"已同步导出副本至: {default_dst.resolve()}")
         print("=" * 68)
     else:

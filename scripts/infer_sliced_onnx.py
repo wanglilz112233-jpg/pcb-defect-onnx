@@ -86,31 +86,52 @@ def decode_patch_outputs(
     full_shape: tuple[int, int],
     conf_thres: float,
 ) -> list[dict]:
-    """将单个窗口（或整图）的 ONNX 输出解码并映射回原图全局像素坐标。"""
-    preds = np.squeeze(output, axis=0).T  # [8400, 10]
-    boxes_xywh = preds[:, :4]
-    scores_all = preds[:, 4:]
-
-    class_ids = np.argmax(scores_all, axis=1)
-    confidences = scores_all[np.arange(len(scores_all)), class_ids]
-
-    mask = confidences >= conf_thres
-    if not np.any(mask):
-        return []
-
-    boxes_xywh = boxes_xywh[mask]
-    class_ids = class_ids[mask]
-    confidences = confidences[mask]
-
+    """
+    将单个窗口（或整图）的 ONNX 输出解码并映射回原图全局像素坐标。
+    自动兼容两类 Ultralytics ONNX 输出布局：
+      1) 标准 Anchor-Free 布局 [1, 4+C, N]（YOLOv5nu / v8 / v9 / v11 / SPD-PConv），坐标为 cx,cy,w,h；
+      2) 端到端 NMS-Free 布局 [1, N, 6]（YOLOv10n 等，N 通常为 300），每行为 [x1, y1, x2, y2, conf, cls_id]。
+    """
     pad_w, pad_h = pad
     patch_h, patch_w = patch_shape
     off_x, off_y = offset_xy
     full_h, full_w = full_shape
 
-    x1 = (boxes_xywh[:, 0] - boxes_xywh[:, 2] / 2.0 - pad_w) / ratio
-    y1 = (boxes_xywh[:, 1] - boxes_xywh[:, 3] / 2.0 - pad_h) / ratio
-    x2 = (boxes_xywh[:, 0] + boxes_xywh[:, 2] / 2.0 - pad_w) / ratio
-    y2 = (boxes_xywh[:, 1] + boxes_xywh[:, 3] / 2.0 - pad_h) / ratio
+    if output.ndim == 3 and output.shape[2] == 6 and output.shape[1] != (4 + len(CLASSES)):
+        # 端到端 NMS-Free 布局: [1, N, 6] -> [x1, y1, x2, y2, conf, cls_id]（letterbox 像素坐标系）
+        preds = np.squeeze(output, axis=0)
+        confidences = preds[:, 4]
+        mask = confidences >= conf_thres
+        if not np.any(mask):
+            return []
+        preds = preds[mask]
+        x1 = (preds[:, 0] - pad_w) / ratio
+        y1 = (preds[:, 1] - pad_h) / ratio
+        x2 = (preds[:, 2] - pad_w) / ratio
+        y2 = (preds[:, 3] - pad_h) / ratio
+        confidences = preds[:, 4]
+        class_ids = np.rint(preds[:, 5]).astype(int)
+    else:
+        # 标准 Anchor-Free 布局: [1, 4+C, N] -> 转置为 [N, 4+C]
+        preds = np.squeeze(output, axis=0).T
+        boxes_xywh = preds[:, :4]
+        scores_all = preds[:, 4:]
+
+        class_ids = np.argmax(scores_all, axis=1)
+        confidences = scores_all[np.arange(len(scores_all)), class_ids]
+
+        mask = confidences >= conf_thres
+        if not np.any(mask):
+            return []
+
+        boxes_xywh = boxes_xywh[mask]
+        class_ids = class_ids[mask]
+        confidences = confidences[mask]
+
+        x1 = (boxes_xywh[:, 0] - boxes_xywh[:, 2] / 2.0 - pad_w) / ratio
+        y1 = (boxes_xywh[:, 1] - boxes_xywh[:, 3] / 2.0 - pad_h) / ratio
+        x2 = (boxes_xywh[:, 0] + boxes_xywh[:, 2] / 2.0 - pad_w) / ratio
+        y2 = (boxes_xywh[:, 1] + boxes_xywh[:, 3] / 2.0 - pad_h) / ratio
 
     x1 = np.clip(x1, 0, patch_w) + off_x
     y1 = np.clip(y1, 0, patch_h) + off_y
@@ -123,13 +144,13 @@ def decode_patch_outputs(
     y2 = np.clip(y2, 0, full_h)
 
     raw_dets = []
-    for i in range(len(boxes_xywh)):
+    for i in range(len(confidences)):
         if (x2[i] - x1[i]) < 2.0 or (y2[i] - y1[i]) < 2.0:
             continue
         cid = int(class_ids[i])
         raw_dets.append({
             "class_id": cid,
-            "label": CLASSES[cid] if cid < len(CLASSES) else str(cid),
+            "label": CLASSES[cid] if 0 <= cid < len(CLASSES) else str(cid),
             "confidence": float(confidences[i]),
             "bbox_float": [float(x1[i]), float(y1[i]), float(x2[i]), float(y2[i])],
         })

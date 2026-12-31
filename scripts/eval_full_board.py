@@ -21,6 +21,7 @@
 """
 
 import argparse
+import json
 import os
 from pathlib import Path
 import sys
@@ -247,6 +248,7 @@ def main():
     parser.add_argument("--threads", type=int, default=4, help="CPU 推理线程数")
     parser.add_argument("--title", type=str, default="", help="Markdown 报告标题")
     parser.add_argument("--save-md", type=str, default="", help="可选：将 Markdown 结果表保存至指定文件")
+    parser.add_argument("--save-json", type=str, default="", help="可选：将结构化评测结果保存至 JSON 文件")
     parser.add_argument(
         "--preset",
         type=str,
@@ -346,6 +348,33 @@ def main():
         with out_md.open("a", encoding="utf-8") as f:
             f.write(report_md + "\n\n")
         print(f"评测报告已追加保存至: {out_md.resolve()}", flush=True)
+
+    if args.save_json:
+        out_json = Path(args.save_json)
+        out_json.parent.mkdir(parents=True, exist_ok=True)
+        model_path = Path(args.model)
+        payload = {
+            "title": title,
+            "model": str(model_path),
+            "model_name": model_path.name,
+            "model_size_mb": round(model_path.stat().st_size / (1024 * 1024), 4) if model_path.exists() else None,
+            "backend": session.get_providers()[0],
+            "preset": args.preset,
+            "split": args.split,
+            "mode": args.mode,
+            "imgsz": args.imgsz,
+            "tile_w": args.tile_w,
+            "tile_h": args.tile_h,
+            "overlap": args.overlap,
+            "eval_conf": args.eval_conf,
+            "iou": args.iou,
+            "ios": args.ios,
+            "num_images": len(img_paths),
+            "avg_ms_eval_env": round(float(np.mean(latencies)), 3) if latencies else None,
+            "metrics": metrics,
+        }
+        out_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"结构化 JSON 结果已保存至: {out_json.resolve()}", flush=True)
 
 
 if __name__ == "__main__":
