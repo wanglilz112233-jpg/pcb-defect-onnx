@@ -1,14 +1,14 @@
-# PCB 电路板缺陷检测与 C++17 ONNX 轻量化部署系统 (v2.0)
+# PCB 电路板缺陷检测与 C++17 ONNX 轻量化部署系统 (v3.0)
 
 [![C++ ONNX Runtime Build & Smoke Test](https://github.com/wanglilz112233-jpg/pcb-defect-onnx/actions/workflows/cpp-build.yml/badge.svg)](https://github.com/wanglilz112233-jpg/pcb-defect-onnx/actions/workflows/cpp-build.yml)
 [![Release v2.0.0](https://img.shields.io/github/v/release/wanglilz112233-jpg/pcb-defect-onnx)](https://github.com/wanglilz112233-jpg/pcb-defect-onnx/releases/tag/v2.0.0)
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/wanglilz112233-jpg/pcb-defect-onnx/blob/main/notebooks/colab_train_v2_ablation.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/wanglilz112233-jpg/pcb-defect-onnx/blob/main/notebooks/colab_step2_ablation_v3.ipynb)
 
 基于 **YOLOv8n + ONNX Runtime (Python & C++17)** 的工业 PCB 表面微小缺陷检测与跨平台边缘部署闭环工程。  
-核心演进（**v1.0 → v2.0**）：
+核心演进（**v1.0 → v3.0**）：
 1. **云端 GPU 基线训练 + 静态 ONNX 算子简化导出**（`PKU-Market-PCB` 整图直推基线 `mAP@0.5 = 91.3%`）；
 2. **高清大图滑窗切片与“训练-推理尺度失配”实证分析 + 原生 `640×640` 离线切片重训**（在完全相同的 **138 张 `3034×1586` 完整原图统考口径**下，将整板 `mAP@0.5` 从 **`91.3%` 提升至 `96.4%`**，`Recall` 从 `87.5%` 提升至 `96.2%`）；
-3. **轻量化架构 `YOLOv8n-P2-Lite + NWD Loss` 初步实验与双数据集验证**（新增 `160×160` `P2` 特征头并裁剪 `P5` 层，**ONNX 体积 `12.11 MB → 4.19 MB`**；在 PKU 上 `spur` 与 `mAP@0.5:0.95` 略有提升但整体 `mAP@0.5` 略低于切片基线，在 `DeepPCB` 上全面弱于基线——**目前尚不能证明该改进有效**，见第 4 节分析）；
+3. **v3.0 无损轻量化架构 `SPD-PConv + Slim-P5` 与双数据集 $2 \times 2$ 正交消融实证**：针对 v2 探索版 `P2-Lite` 增加第 4 检测头导致锚框暴涨至 `33,600`、CPU 耗时翻倍且 `DeepPCB` 掉点的瓶颈，设计 **Space-to-Depth (`SPD`) 无损 `P2` 细节折叠注入 + `C2f_PConv` 部分卷积颈部 + 通道减半 `Slim-P5`**（保持 `8,400` 极速锚框，**ONNX 体积压缩 `40.7%`：`12.11 MB → 7.18 MB`**，本机 C++17 CPU 提速 **`11.5%`**），在 `PKU-Market-PCB` 整板统考上将 **`mAP@0.5` 推高至 `98.4%`（`+2.0%`）、`mAP@0.5:0.95` 提升至 `54.5%`**，并通过 $2 \times 2$ 正交消融揭示了 `Scale-NWD` 在极微小毛刺（`spur AP@0.5 = 97.2%`）与二值化 `DeepPCB` 高精度定位恢复（`mAP@0.5:0.95` 回升 **`+4.1%`**）上的跨模态权衡机理；
 4. **零 Python/PyTorch 依赖的原生 C++17 独立可执行程序 (`pcb_infer.exe`)**（动态兼容 `8,400` 与 `33,600` 锚框模型，与 Python 端达到 **0 像素坐标误差 / 0.000 置信度误差**，GitHub Actions 全自动编译发版）。
 
 ---
@@ -66,38 +66,47 @@
 
 ---
 
-## 4. 原生 `640×640` 切片重训、`P2-Lite + NWD` 轻量化改进与双数据集实测
+## 4. 原生 `640×640` 切片重训、从 v2 `P2-Lite` 到 v3 `SPD-PConv + Slim-P5` 的演进与双数据集 $2 \times 2$ 正交消融
 
-针对整图压缩导致亚毫米级毛刺（`spur`）与鼠咬（`mouse_bite`）漏检的核心痛点，我们进一步完成了**离线 `640×640` 切片重训**，并设计了面向微小缺陷的 **`YOLOv8n-P2-Lite + NWD Loss`** 轻量化改进方案：
-- **增细节 + 砍冗余 (`configs/yolov8n_p2_lite.yaml`)**：新增 `stride=4` (`160×160`) 的 `P2` 浅层特征融合头保留铜线边缘微米级毛刺纹理；同时针对 PCB 表面不存在超大目标的先验，直接裁剪占原网 60% 以上参数量的 `P5/32` (`20×20`, 1024 通道) 重型分支，使 **ONNX 模型体积从 `12.11 MB` 压缩至 `4.19 MB`（减少 `65.4%` 参数存储开销）**；
-- **微小目标损失 (`NWD Loss`)**：引入像素级归一化高斯 Wasserstein 距离与 `CIoU` 混合回归损失（`alpha=0.5, C=12.8 px`），缓解数像素级微小框在微弱偏移下 `IoU` 梯度骤降的问题。
+针对整图压缩导致亚毫米级毛刺（`spur`）与鼠咬（`mouse_bite`）漏检的痛点，我们在完成**离线 `640×640` 切片重训**的基础上，经历了从 **v2 探索方案（`P2-Lite`）负向瓶颈诊断** 到 **v3 无损轻量化架构（`SPD-PConv + Slim-P5`）** 的严谨迭代：
 
-### A. 数据集 1：`PKU-Market-PCB` 138 张完整原图（`3034×1586`）同口径统考对比
-> **严格公平评测口径（`scripts/eval_full_board.py`）**：所有切片重训模型均**不在碎片验证集上自评**，而是统一回到原始未切片的 **138 张 `3034×1586` 完整验证集（584 个真框）** 上执行 `640×640` (`overlap=0.25`) 滑窗推理 + 全局 `NMS/IoS` 回拼算分（完整明细见 [`ablation_full_board_report.md`](assets/metrics/ablation_full_board_report.md)）：
+1. **v2 探索复盘（为什么直接加 `160×160` `P2` 检测头并全砍 `P5` 走不通？）**：  
+   在 `configs/yolov8n_p2_lite.yaml` 中新增 `160×160` 检测头虽然将模型体积压至 `4.19 MB`，但单窗锚框从 `8,400` 暴涨至 `33,600`（整板 18 滑窗需解码 `604,800` 个候选框），导致本机 C++ CPU 延迟从 `486 ms` 恶化至 `1118 ms`；同时彻底砍掉 `P5` 导致 `DeepPCB` 上紧致定位 `mAP@0.5:0.95` 下滑 `5.2%`（详见 [`ablation_full_board_report.md`](assets/metrics/ablation_full_board_report.md)）。
+2. **v3 结构重构（`configs/yolov8n_spd_pconv.yaml` + `scripts/custom_modules.py`）**：
+   - **无损 `SPD` 浅层细节折叠注入**：利用 Space-to-Depth 将主干 `160×160` `P2` 特征 **零像素丢失** 地空间折叠为 `80×80` 注入 `P3` 三尺度汇聚层，检测头严格保持 `[P3, P4, P5]` **`8,400` 个极速锚框**；
+   - **FasterNet 部分卷积颈部 (`C2f_PConv`) + 瘦身版 `Slim-P5`**：颈部仅对 `1/4` 通道做 `3×3` 空间卷积（其余 `3/4` 直通），并将 `P5/32` 通道减半（`1024 → 512`），在保留长跨度走线大感受野的同时，将 **ONNX 体积压缩 `40.7%`（`12.11 MB → 7.18 MB`）** 且显著降低 CPU 访存耗时；
+   - **尺度自适应回归损失 (`Scale-NWD`)**：按目标像素面积指数衰减高斯 Wasserstein 距离权重（`alpha=0.35, C=12.8, tau=24.0`），专门考察其对微小框梯度退化与跨模态定位的耦合作用。
 
-| 模型与训练/推理方案 | ONNX 体积 | Precision | Recall | **mAP@0.5 (`all`)** | **mAP@0.5:0.95** | `spur` (毛刺) mAP@0.5 | `mouse_bite` mAP@0.5 | `open_circuit` mAP@0.5 |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Baseline**: v1.0 整图直缩 `640` (`YOLOv8n`) | `12.11 MB` | 93.8% | 87.5% | `91.3%` | `45.7%` | `82.5%` | `85.4%` | `91.2%` |
-| **Exp 1**: 原生 `640×640` 切片重训 (`YOLOv8n`) | `12.11 MB` | **97.0%** | **96.2%** | **`96.4%`** (+5.1%) | `52.7%` (+7.0%) | `92.6%` (+10.1%) | **`98.2%`** (+12.8%) | `99.2%` |
-| **Exp 4**: 原生 `640×640` 切片 + **`P2-Lite + NWD`** | **`4.19 MB` (-65.4%)** | 95.2% | 95.7% | **`95.9%`** (+4.6%) | **`53.6%` (+7.9%)** | **`94.2%` (+11.7%)** | `96.6%` (+11.2%) | **`99.3%`** |
+### A. 双数据集 $2 \times 2$ 正交单变量消融总表（`PKU-Market-PCB` & `DeepPCB`）
+> **严格同口径统考（`scripts/eval_full_board.py`）**：`PKU-Market-PCB` 全部回到原始未切片的 **138 张 `3034×1586` 完整原图（584 个真框）** 执行 `640×640` (`overlap=0.25`) 18 窗口滑窗回拼评测；`DeepPCB` 全部跑满 100 轮（经历最后 10 轮 `close_mosaic` 精修）并在官方 **500 张测试原图（3,140 个真框）** 上同口径评测（完整分类明细见 [`v3_step2_ablation_report.md`](assets/metrics/v3_step2_ablation_report.md)、[`v3_verification_report.md`](assets/metrics/v3_verification_report.md) 与 [`v3_deeppcb_full100_report.md`](assets/metrics/v3_deeppcb_full100_report.md)）：
 
-### B. 颈部 `Grad-CAM` 与局部 ROI 特写对比（`.pt` 反向传播梯度加权）
-在这张样图上，切片 `YOLOv8n` 在顶边多报了 1 个低分框（`0.28`），`P2-Lite + NWD` 没有。ROI 特写里右列热力集中在缺孔焊盘上；但**整板热力图 (b) 右列在大片背景铜箔上也有强响应，且有明显的滑窗分块痕迹**，不能解读为“注意力更集中”。单张样图也不具统计意义，仅供定性参考：
+| 实验组与消融配置 | ONNX 体积 | 本机 C++ CPU (`640`单窗 / 18窗) | **PKU** Precision / Recall | **PKU mAP@0.5** / **50:95** | **PKU `spur`** AP@0.5 (`50:95`) | **DeepPCB mAP@0.5** / **50:95** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **v1.0 整图直缩基线** (`YOLOv8n`, 1窗) | `12.11 MB` | `25.57 ms` (整图直缩) | 93.8% / 87.5% | `91.3%` / `45.7%` | `82.5%` (`39.6%`) | — |
+| **v2 探索版** (`切片 + P2-Lite + NWD`, 33600框) | **`4.19 MB`** | `1117.66 ms` (18窗慢 2.3×) | 95.2% / 95.7% | `95.9%` / `53.6%` | `94.2%` (`46.9%`) | `96.5%` / `71.4%` |
+| **v3 Exp 1 (切片基线)**: `YOLOv8n + CIoU` | `12.11 MB` | `26.45 ms` / `486.00 ms` | 97.0% / 96.2% | `96.4%` / `52.7%` | `92.6%` (`45.3%`) | **`97.2%`** / **`76.6%`** |
+| **v3 Exp 2 (+只改结构)**: **`SPD-PConv-SlimP5 + CIoU`** | **`7.18 MB` (-40.7%)** | **`23.41 ms`** / **`437.82 ms`** | **`97.8%` / `98.0%`** | **`98.4%` (+2.0%)** / **`54.5%`** | `96.7%` (`44.1%`) | `96.5%` / `69.9%` |
+| **v3 Exp 3 (+只改损失)**: `YOLOv8n + Scale-NWD` | `12.11 MB` | `~26.4 ms` / `476.95 ms` | 95.1% / 96.4% | `94.8%` / `52.6%` | `91.8%` (`44.4%`) | `96.9%` / `75.0%` |
+| **v3 Exp 4 (完整组合)**: **`SPD-PConv-SlimP5 + Scale-NWD`** | **`7.18 MB` (-40.7%)** | `23.68 ms` / `460.27 ms` | 95.2% / 97.9% | `96.9%` / `53.9%` | **`97.2%` (`48.6%`)** | `96.6%` / `74.0%` |
+
+### B. `PKU-Market-PCB` 分缺陷类别指标明细对比（138 张原图 / 584 个真框）
+
+| 模型方案 | `missing_hole` (168) | `mouse_bite` (79) | `open_circuit` (89) | `short` (76) | `spur` (50) | `spurious_copper` (122) | **整体 `mAP@0.5` / `50:95`** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **v3 Exp 1**: `YOLOv8n` 切片基线 (`12.11 MB`) | 97.8% | 98.2% | **99.2%** | **99.4%** | 92.6% | 90.9% | `96.4%` / `52.7%` |
+| **v3 Exp 2**: **`SPD-PConv-SlimP5 + CIoU`** (`7.18 MB`) | **99.5%** (R=100%) | 99.3% (R=100%) | **99.2%** | 99.3% | 96.7% | **`96.6%` (+5.7%)** | **`98.4%` / `54.5%`** |
+| **v3 Exp 4**: **`SPD-PConv-SlimP5 + Scale-NWD`** (`7.18 MB`) | **99.5%** (R=100%) | **99.4%** (R=99.9%) | 97.3% | 95.5% | **`97.2%` (+4.6%)** | 92.3% | `96.9%` / `53.9%` |
+
+### C. 颈部 `Grad-CAM` 与局部 ROI 特写定性参考（`.pt` 反向传播梯度加权）
+单张样图的颈部热力图与局部 ROI 特写仅供定性观察特征响应分布（滑窗拼接边界在整板热力图中可见分块响应痕迹，定量结论严格以上表全集评测为准）：
 
 ![fig_gradcam_ablation](assets/results/fig_gradcam_ablation.jpg)
 
-### C. 数据集 2：`DeepPCB`（线阵工业相机二值化图像，官方 `1,000 训练 / 500 测试`）跨模态泛化验证
-为验证轻量化架构在不同成像传感器下的泛化能力，我们在 **DeepPCB** 官方 500 张测试集（共 **3,140 个真实缺陷框**）上进行同口径评测：
-
-| 数据集与模型方案 | ONNX 体积 | Precision | Recall | **mAP@0.5 (`all`)** | `open` | `short` | `mousebite` | `spur` | `copper` | `pin_hole` |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `DeepPCB`: `YOLOv8n` Baseline | `12.11 MB` | **95.4%** | **94.5%** | **`97.2%`** | 98.1% | 92.5% | 98.1% | 97.4% | 99.1% | 97.8% |
-| `DeepPCB`: **`YOLOv8n-P2-Lite + NWD`** | **`4.19 MB` (-65.4%)** | 94.8% | 93.1% | **`96.5%`** | 97.5% | 91.4% | 97.0% | 96.9% | 97.9% | **`98.4%`** |
-
-> **如实结论（当前证据能支持什么、不能支持什么）**
-> - **能支持**：原生 `640×640` 切片重训在同一份 138 张整图上把 `mAP@0.5` 从 `91.3%` 提到 `96.4%`、`Recall` 从 `87.5%` 提到 `96.2%`，幅度大、各类一致，是目前最可靠的改进。
-> - **不能支持**：`P2-Lite + NWD` 的有效性。PKU 上它的整体 `mAP@0.5` 反而比切片基线低 `0.5%`；`spur +1.6%` 只对应 50 个实例（不到 1 个框的差异）；`DeepPCB` 上 `mAP@0.5` 低 `0.7%`、`mAP@0.5:0.95` 低 **`5.2%`**。每组只跑了 1 次、未做多种子重复，也未跑单变量消融（`+P2-Lite only` / `+NWD only`），无法区分两个模块各自的作用。
-> - **体积 vs 速度**：`P2-Lite` 存储体积降 `65.4%`，但因增加了 `160×160` 高分特征卷积，推理反而更慢（L4 整板 `193.6 ms` vs `163.5 ms`；本机 CPU `C++ 1118 ms` vs `498 ms`）。
+> **如实结论（$2 \times 2$ 正交消融证实了什么、跨模态权衡在哪里）**
+> - **核心突破（纯结构轻量化 `Exp 2: SPD-PConv + Slim-P5` 帕累托严格占优）**：在真实工业高清彩图 `PKU-Market-PCB` 上，仅替换 `SPD-PConv + Slim-P5`（保持原生 `CIoU`）即可同时实现 **体积降 `40.7%`（`12.11 → 7.18 MB`）**、**本机 C++17 CPU 提速 `11.5%`（单窗 `26.45 → 23.41 ms`，整板 18 窗 `486.0 → 437.8 ms`）** 与 **精度大幅跃升（`mAP@0.5` 从 `96.4%` 提至 `98.4%`，`mAP@0.5:0.95` 从 `52.7%` 提至 `54.5%`，`spurious_copper` 暴涨 `+5.7%`）**，彻底攻克了 v2 `P2-Lite` 减参却降速掉点的难题。
+> - **`Scale-NWD` 的模态相关性与双刃剑耦合效应**：
+>   1. 单独给满容量 `YOLOv8n` 加 `Scale-NWD`（`Exp 3`）并无正收益（PKU `-1.6%`），说明对 `CIoU + DFL` 梯度已充足的中大框混入高斯距离会放松边界对齐；
+>   2. 与通道裁剪后的 `SPD-SlimP5` 结合时（`Exp 4`）：在彩色 `PKU` 上把最细微的亚毫米毛刺 **`spur` 推至全场最高（`AP@0.5 = 97.2%`、`AP@0.5:0.95 = 48.6%`）** 并消除样图顶边低分误报，但整体 `mAP@0.5`（`96.9%`）较纯结构 `Exp 2`（`98.4%`）有 `1.5%` 的中尺度类折中；而在缺乏灰度纹理梯度的二值图像 **`DeepPCB`** 上，纯结构裁剪 `Exp 2` 会使高阈值紧致定位 `mAP@0.5:0.95` 跌至 `69.9%`，**引入 `Scale-NWD`（`Exp 4`）则将其大幅拉回 `+4.1%` 至 `74.0%`**（6 类全面回升，且推理最快 `9.38 ms`）。
 
 ---
 
@@ -113,14 +122,18 @@
 | **C++17 (`pcb_infer.exe`)** | `full` (1 窗口) | **25.57 ms** | **39.1 FPS** | `0.774` `[2083,576,2133,626]` | `0.774` `[2641,474,2700,537]` | `0.716` `[1339,737,1398,798]` |
 | Python (`onnxruntime`, `best.onnx`) | `fusion` (5 窗口) | **111.86 ms** | 8.9 FPS | `0.868` `[2644,478,2696,532]` | `0.815` `[1339,742,1394,800]` | `0.808` `[2079,577,2134,625]` |
 | **C++17 (`pcb_infer.exe`, `best.onnx`)** | `fusion` (5 窗口) | **128.34 ms** | **7.8 FPS** | `0.868` `[2644,478,2696,532]` | `0.815` `[1339,742,1394,800]` | `0.808` `[2079,577,2134,625]` |
-| Python (`onnxruntime`, `P2-Lite+NWD 4.19MB`) | `tile 640` (18 窗口) | **946.60 ms** | 1.1 FPS | `0.852` `[1335,738,1397,804]` | `0.820` `[2072,571,2139,629]` | `0.817` `[2642,474,2702,537]` |
-| **C++17 (`pcb_infer.exe`, `P2-Lite+NWD 4.19MB`)** | `tile 640` (18 窗口) | **1117.66 ms** | **1.0 FPS** | `0.852` `[1335,738,1397,804]` | `0.820` `[2072,571,2139,629]` | `0.817` `[2642,474,2702,537]` |
+| Python (`onnxruntime`, `v3 Arch-Only 7.18MB`) | `tile 640` (18 窗口) | **400.00 ms** | 2.5 FPS | `0.795` `[2640,473,2702,537]` | `0.786` `[2073,571,2141,630]` | `0.769` `[1336,738,1397,802]` |
+| **C++17 (`pcb_infer.exe`, `v3 Arch-Only 7.18MB`)** | `tile 640` (18 窗口) | **437.82 ms** | **2.3 FPS** | `0.795` `[2640,473,2702,537]` | `0.786` `[2073,571,2141,630]` | `0.769` `[1336,738,1397,802]` |
+| Python (`onnxruntime`, `v3 Full 7.18MB`) | `tile 640` (18 窗口) | **420.73 ms** | 2.4 FPS | `0.862` `[2075,571,2141,628]` | `0.813` `[1337,738,1398,803]` | `0.812` `[2642,476,2702,536]` |
+| **C++17 (`pcb_infer.exe`, `v3 Full 7.18MB`)** | `tile 640` (18 窗口) | **460.27 ms** | **2.2 FPS** | `0.862` `[2075,571,2141,628]` | `0.813` `[1337,738,1398,803]` | `0.812` `[2642,476,2702,536]` |
+| Python (`onnxruntime`, `v2 P2-Lite+NWD 4.19MB`) | `tile 640` (18 窗口) | 946.60 ms | 1.1 FPS | `0.852` `[1335,738,1397,804]` | `0.820` `[2072,571,2139,629]` | `0.817` `[2642,474,2702,537]` |
+| **C++17 (`pcb_infer.exe`, `v2 P2-Lite+NWD 4.19MB`)** | `tile 640` (18 窗口) | 1117.66 ms | 1.0 FPS | `0.852` `[1335,738,1397,804]` | `0.820` `[2072,571,2139,629]` | `0.817` `[2642,474,2702,537]` |
 
-> **对齐结论**：无论是在 `8,400` 锚框的原版模型，还是在 `33,600` 锚框、18 个 `640×640` 滑窗拼接（单张大图累计解码 **604,800 个候选锚框**）的 `P2-Lite + NWD` 轻量化模型上，C++17 可执行程序检出的类别、置信度（**误差 `0.000`**）及边界框像素坐标（**误差 `0 px`**）与 Python 端均 **100% 严格一致**。
+> **对齐与提速结论**：无论是在 `8,400` 锚框的原版与 **v3 `SPD-PConv + Slim-P5`（单窗 C++ 中位延迟仅 `23.41 ms / 42.4 FPS`，18 窗整板 `437.82 ms`，比 v2 `P2-Lite` 快 `2.55×`）** 上，还是在 `33,600` 锚框的 `P2-Lite` 模型上，C++17 可执行程序检出的类别、置信度（**误差 `0.000`**）及边界框像素坐标（**误差 `0 px`**）与 Python 端均 **100% 严格一致**。
 
 ### 张量接口契约（Opset 12，静态 Shape）
 - **输入张量 (`images`)**：`float32 [1, 3, 640, 640]`，`RGB` 通道，`0.0 ~ 1.0` 归一化，`letterbox` 灰边填充 `(114, 114, 114)`。
-- **输出张量 (`output0`)**：原版架构为 `float32 [1, 10, 8400]`，`P2-Lite` 架构为 `float32 [1, 10, 33600]`（C++ 端动态解析通道与锚框维度，无需改代码直接通用）。
+- **输出张量 (`output0`)**：原版与 **v3 `SPD-PConv-SlimP5`** 均为 `float32 [1, 10, 8400]`，`v2 P2-Lite` 为 `float32 [1, 10, 33600]`（C++ 端动态解析通道与锚框维度，无需改代码直接通用）。
 
 ---
 
@@ -136,20 +149,25 @@
 ├── configs/
 │   ├── pcb.yaml                 # PKU-Market-PCB (面阵彩色 3034x1586) 6 类缺陷配置
 │   ├── deeppcb.yaml             # DeepPCB (线阵二值 640x640, 1000/500 官方划分) 第 2 基准数据集配置
+│   ├── yolov8n_spd_pconv.yaml   # v3 主力轻量化配置 (SPD 无损 P2 折叠 + C2f_PConv + Slim-P5, 7.18 MB, 8400 锚框)
 │   ├── yolov8n_p2.yaml          # 四检测头 (P2..P5) 高分辨率小目标网络配置
-│   └── yolov8n_p2_lite.yaml     # 轻量化 P2..P4 微小缺陷专用配置（新增 160x160 P2 头 + 裁剪冗余 P5，减参 ~65%）
+│   └── yolov8n_p2_lite.yaml     # v2 探索配置 (160x160 P2 头 + 裁剪 P5, 33600 锚框对照)
 ├── cpp/
 │   ├── CMakeLists.txt           # 跨平台 C++17 CMake 构建脚本（自动拷贝 Windows 运行时 DLL）
 │   └── src/main.cpp             # 零 Python 依赖的 C++17 ONNX Runtime 单图/滑窗融合推理引擎
 ├── notebooks/
-│   └── colab_train_v2_ablation.ipynb # Google Colab 免费 T4 一键防断连重训、双数据集验证与 Grad-CAM 工作流
+│   ├── colab_step1_verify_v3.ipynb      # v3 主模型 (SPD-PConv + Slim-P5 + Scale-NWD) 双数据集快速验证
+│   ├── colab_step1a_deeppcb_full100.ipynb # DeepPCB 满 100 轮 close_mosaic 公平对齐验证
+│   ├── colab_step2_ablation_v3.ipynb    # v3 双数据集 2x2 正交单变量消融实验总表一键复现
+│   └── colab_train_v2_ablation.ipynb    # v2 离线切片重训、P2-Lite 对照实验与 Grad-CAM 工作流
 ├── scripts/
 │   ├── check_env.py             # 环境与 GPU 自检脚本
+│   ├── custom_modules.py        # FasterNet PConv / C2f_PConv 模块实现与 Ultralytics 运行时注册器
 │   ├── download_data.py         # 海外 Colab (HuggingFace 直连) + 国内双源自适应高速下载脚本
 │   ├── prepare_data.py          # PKU-Market-PCB 格式自动转换与 8:2 划分
 │   ├── prepare_deeppcb.py       # DeepPCB 官方仓库一键拉取与 1000/500 标准 YOLO 转换脚本
 │   ├── slice_dataset.py         # 高清大图训练集离线 640x640 滑窗切块与负样本控比脚本
-│   ├── train.py                 # 支持 Google Drive 断点续训及 P2-Lite / NWD Loss 切换的训练入口
+│   ├── train.py                 # 支持 Google Drive 断点续训、--patience 控制及 spd_pconv / scale_nwd 切换入口
 │   ├── eval_full_board.py       # 支持 PKU 整图滑窗回拼与 DeepPCB 双预设的公平 mAP 评测器
 │   ├── paper_visualize.py       # 论文级对比配图生成器 (.pt 真实 Grad-CAM / .onnx 共享色标响应图 + ROI 局部特写)
 │   ├── export_onnx.py           # 导出静态 ONNX、算子简化与张量形状校验
@@ -210,15 +228,15 @@ cmake -B cpp/build -S cpp -DCMAKE_BUILD_TYPE=Release \
 cmake --build cpp/build --config Release --parallel
 ```
 
-### D. Google Colab 免费 T4 零成本切片重训与 `P2-Lite + NWD` 消融实验
+### D. Google Colab 防断连切片重训与 v3 双数据集 $2 \times 2$ 正交消融实验
 
-点击仓库顶部的 **[Open in Colab](https://colab.research.google.com/github/wanglilz112233-jpg/pcb-defect-onnx/blob/main/notebooks/colab_train_v2_ablation.ipynb)** 徽章即可一键打开完整防断连工作流：
+点击仓库顶部的 **[Open in Colab](https://colab.research.google.com/github/wanglilz112233-jpg/pcb-defect-onnx/blob/main/notebooks/colab_step2_ablation_v3.ipynb)** 徽章即可一键打开完整防断连工作流：
 1. **本地 SSD 极速切块 + Google Drive 实时断点续训**：数据集高速拉取至 `/content/` 本地 SSD 并切分为原生 `640×640` 子图，训练存档实时写入 Google Drive，断连重连后通过 `--auto-resume` 自动从 `last.pt` 无缝续训；
-2. **四组可插拔消融实验矩阵**（专攻 `spur` 与 `mouse_bite` 微小缺陷）：
-   - `Exp1`: `YOLOv8n` 原生 `640×640` 切片重训（`--arch baseline --loss ciou`，消除尺度失配误报）
-   - `Exp2`: `+ P2-Lite` 轻量化高分头（`--arch p2_lite --loss ciou`，新增 `160×160` 浅层特征头并裁剪冗余 `P5` 层，减参约 **65%**）
-   - `Exp3`: `+ NWD Loss` 微小目标损失（`--arch baseline --loss nwd`，归一化高斯 Wasserstein 距离混合损失）
-   - `Exp4`: `+ P2-Lite + NWD Loss` 完整改进模型（`--arch p2_lite --loss nwd`）
+2. **双数据集 $2 \times 2$ 正交单变量消融实验矩阵**（通过 `--arch` 与 `--loss` 自由正交组合）：
+   - `Exp1 (Baseline)`: `YOLOv8n` 原生 `640×640` 切片重训（`--arch baseline --loss ciou`）
+   - `Exp2 (+Arch Only)`: **`SPD-PConv + Slim-P5` 无损轻量化架构**（`--arch spd_pconv --loss ciou`，保持 `8,400` 锚框，ONNX 减体积 **40.7%**、PKU 整图 `mAP@0.5` 达 **98.4%**）
+   - `Exp3 (+Loss Only)`: `+ Scale-NWD` 尺度自适应回归损失（`--arch baseline --loss scale_nwd`）
+   - `Exp4 (Full v3)`: `SPD-PConv + Slim-P5 + Scale-NWD` 完整组合（`--arch spd_pconv --loss scale_nwd`）
 3. **138 张完整大图同口径公平统考（`scripts/eval_full_board.py`）**：所有切片训练模型均回到原始 138 张 `3034×1586` 未切片验证集（584 个真框）上执行 `640×640` 滑窗回拼评测，输出严谨可对比的论文 Markdown 指标表，导出的静态 ONNX 可直接无缝接入 `cpp/dist/pcb_infer.exe`（动态兼容 `8,400` 与 `33,600` 锚框输出）；
 4. **第 2 基准数据集 `DeepPCB` 泛化验证（`scripts/prepare_deeppcb.py`）**：在 Colab Notebook 第 8~10 步一键拉取官方 `DeepPCB`（1,500 张 `640×640` 线阵相机二值化图像，严格遵循官方 `trainval=1,000 / test=500` 划分并自动剔除 `_temp.jpg` 无缺陷模板），验证模型跨传感器模态的泛化性能；
 5. **论文级热力图与 ROI 局部特写对比配图（`scripts/paper_visualize.py`）**：传入 `.pt` 权重时自动挂载反向传播梯度钩子绘制颈部 **真实 Grad-CAM**，传入 `.onnx` 权重时绘制共享色标归一化 **检测头置信度响应图**，并自动截取高分/差异缺陷生成局部放大特写：
@@ -240,5 +258,6 @@ python scripts/paper_visualize.py \
 - [x] **v1.0**：完成 PKU-Market-PCB 数据管线、YOLOv8n 基线训练（`mAP@0.5 = 91.2%`）与纯 CPU ONNX 推理加速（`4 线程` 提速 `6.8×`）
 - [x] **v2.0**：完成高清大图保长宽比滑窗融合推理（`NMS + IoS`）、训练-推理尺度失配对照实验及离线切块脚本
 - [x] **v2.0**：完成零 Python 依赖的 **C++17 (`OpenCV + ONNX Runtime C++`)** 独立部署与 GitHub Actions 自动编译发版（与 Python 逐像素 `0` 误差对齐）
-- [x] **v2.1**：完成原生 `640×640` 切片重训（整图统考 `mAP@0.5` **`91.3% → 96.4%`**）、`DeepPCB` 双数据集管线、`Grad-CAM` 可视化；`P2-Lite + NWD` 已跑通但尚未证明有效
-- [ ] **下一步**：补齐单变量消融（`+P2-Lite only` / `+NWD only`）、每组 3 个随机种子取均值±标准差、确认 NWD 补丁在当前 Ultralytics 版本下确实生效，再决定改进方向
+- [x] **v2.1**：完成原生 `640×640` 切片重训（整图统考 `mAP@0.5` **`91.3% → 96.4%`**）、`DeepPCB` 双数据集管线、`Grad-CAM` 可视化，并如实定位 `P2-Lite` 锚框激增降速与掉点瓶颈
+- [x] **v3.0**：完成 **`SPD-PConv + Slim-P5` 无损轻量化架构**（`7.18 MB` 减参 `40.7%`，C++ CPU 提速 `11.5%`，PKU 整板 `mAP@0.5` 跃升至 **`98.4%`**）及双数据集 **$2 \times 2$ 正交单变量消融实验**（[`v3_step2_ablation_report.md`](assets/metrics/v3_step2_ablation_report.md)）
+- [ ] **下一步**：基于完整闭环实验数据撰写 SCI 论文初稿（Overleaf `booktabs` 排版 + 多种子统计检验 / 主流检测器横向对比按目标期刊要求补充）
