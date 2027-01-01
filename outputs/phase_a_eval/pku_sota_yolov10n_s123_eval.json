@@ -1,0 +1,83 @@
+{
+  "title": "PKU SOTA: YOLOv10n (s123)",
+  "model": "/content/drive/MyDrive/pcb_defect_v2_runs/phase_a_onnx/pku_sota_yolov10n_s123.onnx",
+  "model_name": "pku_sota_yolov10n_s123.onnx",
+  "model_size_mb": 8.8732,
+  "backend": "CUDAExecutionProvider",
+  "preset": "pku",
+  "split": "val",
+  "mode": "tile",
+  "imgsz": 640,
+  "tile_w": 640,
+  "tile_h": 640,
+  "overlap": 0.25,
+  "eval_conf": 0.001,
+  "iou": 0.55,
+  "ios": 0.8,
+  "num_images": 138,
+  "avg_ms_eval_env": 175.254,
+  "metrics": {
+    "best_conf": 0.6486486486486487,
+    "total_instances": 584,
+    "precision": 0.9588597027533171,
+    "recall": 0.9725070719905414,
+    "map50": 0.9709571804521838,
+    "map50_95": 0.5395652254639208,
+    "per_class": [
+      {
+        "class_id": 0,
+        "name": "missing_hole",
+        "instances": 168,
+        "precision": 0.966417265272012,
+        "recall": 0.9821428571428571,
+        "map50": 0.9796585968848034,
+        "map50_95": 0.6024686198260294
+      },
+      {
+        "class_id": 1,
+        "name": "mouse_bite",
+        "instances": 79,
+        "precision": 0.9631497567191424,
+        "recall": 1.0,
+        "map50": 0.994229900459418,
+        "map50_95": 0.5918466412339478
+      },
+      {
+        "class_id": 2,
+        "name": "open_circuit",
+        "instances": 89,
+        "precision": 0.9604867213585397,
+        "recall": 0.9662921348314607,
+        "map50": 0.9551777132729692,
+        "map50_95": 0.5602824809572354
+      },
+      {
+        "class_id": 3,
+        "name": "short",
+        "instances": 76,
+        "precision": 0.9654243717891052,
+        "recall": 1.0,
+        "map50": 0.9916042834293787,
+        "map50_95": 0.5166294049180161
+      },
+      {
+        "class_id": 4,
+        "name": "spur",
+        "instances": 50,
+        "precision": 0.9387368829856398,
+        "recall": 0.9193943252148316,
+        "map50": 0.9406832496825039,
+        "map50_95": 0.44028745132446545
+      },
+      {
+        "class_id": 5,
+        "name": "spurious_copper",
+        "instances": 122,
+        "precision": 0.9589432183954634,
+        "recall": 0.9672131147540983,
+        "map50": 0.9643893389840303,
+        "map50_95": 0.5258767545238312
+      }
+    ]
+  }
+}

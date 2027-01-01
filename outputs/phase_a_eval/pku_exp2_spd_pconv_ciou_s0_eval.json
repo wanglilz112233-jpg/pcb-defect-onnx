@@ -1,0 +1,83 @@
+{
+  "title": "PKU Exp2 Main (s0)",
+  "model": "/content/drive/MyDrive/pcb_defect_v2_runs/exported_onnx/best_v3_arch_only_pku.onnx",
+  "model_name": "best_v3_arch_only_pku.onnx",
+  "model_size_mb": 7.1801,
+  "backend": "CUDAExecutionProvider",
+  "preset": "pku",
+  "split": "val",
+  "mode": "tile",
+  "imgsz": 640,
+  "tile_w": 640,
+  "tile_h": 640,
+  "overlap": 0.25,
+  "eval_conf": 0.001,
+  "iou": 0.55,
+  "ios": 0.8,
+  "num_images": 138,
+  "avg_ms_eval_env": 172.371,
+  "metrics": {
+    "best_conf": 0.6116116116116116,
+    "total_instances": 584,
+    "precision": 0.9781798930636811,
+    "recall": 0.9804411149774651,
+    "map50": 0.9844079359013946,
+    "map50_95": 0.544810002340846,
+    "per_class": [
+      {
+        "class_id": 0,
+        "name": "missing_hole",
+        "instances": 168,
+        "precision": 0.9961406072143546,
+        "recall": 1.0,
+        "map50": 0.995245757753072,
+        "map50_95": 0.6242415187488085
+      },
+      {
+        "class_id": 1,
+        "name": "mouse_bite",
+        "instances": 79,
+        "precision": 0.9741407574569647,
+        "recall": 1.0,
+        "map50": 0.9933777028822691,
+        "map50_95": 0.5769490952364472
+      },
+      {
+        "class_id": 2,
+        "name": "open_circuit",
+        "instances": 89,
+        "precision": 0.9888231940694135,
+        "recall": 0.9940874662472161,
+        "map50": 0.9915271712760795,
+        "map50_95": 0.5962837699198694
+      },
+      {
+        "class_id": 3,
+        "name": "short",
+        "instances": 76,
+        "precision": 0.9868771796126616,
+        "recall": 0.9895428301749517,
+        "map50": 0.9932228096387389,
+        "map50_95": 0.5000575808841933
+      },
+      {
+        "class_id": 4,
+        "name": "spur",
+        "instances": 50,
+        "precision": 0.9642234269460637,
+        "recall": 0.94,
+        "map50": 0.966593838776951,
+        "map50_95": 0.4407751976918732
+      },
+      {
+        "class_id": 5,
+        "name": "spurious_copper",
+        "instances": 122,
+        "precision": 0.9588741930826288,
+        "recall": 0.9590163934426229,
+        "map50": 0.9664803350812577,
+        "map50_95": 0.5305528515638838
+      }
+    ]
+  }
+}

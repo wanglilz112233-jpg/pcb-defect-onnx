@@ -1,0 +1,151 @@
+{
+  "host": {
+    "platform": "Windows-11-10.0.26200-SP0",
+    "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "cpu_count": 32,
+    "threads": 4,
+    "onnxruntime_version": "1.32.0",
+    "image_shape": [
+      1586,
+      3034,
+      3
+    ]
+  },
+  "models": {
+    "pku_sota_yolov5nu": {
+      "model_path": "weights\\phase_a\\pku_sota_yolov5nu_s0.onnx",
+      "size_mb": 10.1976,
+      "output_shape": [
+        1,
+        10,
+        8400
+      ],
+      "threads": 4,
+      "num_tiles": 18,
+      "single_tile_median_ms": 16.129,
+      "single_tile_p95_ms": 16.247,
+      "full18_median_ms": 379.697,
+      "full18_p95_ms": 383.024
+    },
+    "pku_exp1_yolov8n_ciou": {
+      "model_path": "weights\\phase_a\\pku_exp1_yolov8n_ciou_s42.onnx",
+      "size_mb": 12.108,
+      "output_shape": [
+        1,
+        10,
+        8400
+      ],
+      "threads": 4,
+      "num_tiles": 18,
+      "single_tile_median_ms": 20.804,
+      "single_tile_p95_ms": 21.009,
+      "full18_median_ms": 459.993,
+      "full18_p95_ms": 463.222
+    },
+    "pku_sota_yolov9t": {
+      "model_path": "weights\\phase_a\\pku_sota_yolov9t_s0.onnx",
+      "size_mb": 8.1985,
+      "output_shape": [
+        1,
+        10,
+        8400
+      ],
+      "threads": 4,
+      "num_tiles": 18,
+      "single_tile_median_ms": 22.09,
+      "single_tile_p95_ms": 22.308,
+      "full18_median_ms": 490.962,
+      "full18_p95_ms": 493.281
+    },
+    "pku_sota_yolov10n": {
+      "model_path": "weights\\phase_a\\pku_sota_yolov10n_s0.onnx",
+      "size_mb": 8.8732,
+      "output_shape": [
+        1,
+        10,
+        8400
+      ],
+      "threads": 4,
+      "num_tiles": 18,
+      "single_tile_median_ms": 15.684,
+      "single_tile_p95_ms": 15.803,
+      "full18_median_ms": 375.354,
+      "full18_p95_ms": 377.847
+    },
+    "pku_sota_yolo11n": {
+      "model_path": "weights\\phase_a\\pku_sota_yolo11n_s0.onnx",
+      "size_mb": 10.0898,
+      "output_shape": [
+        1,
+        10,
+        8400
+      ],
+      "threads": 4,
+      "num_tiles": 18,
+      "single_tile_median_ms": 16.345,
+      "single_tile_p95_ms": 16.489,
+      "full18_median_ms": 386.565,
+      "full18_p95_ms": 390.053
+    },
+    "pku_exp2_spd_pconv_ciou": {
+      "model_path": "weights\\phase_a\\pku_exp2_spd_pconv_ciou_s42.onnx",
+      "size_mb": 7.1801,
+      "output_shape": [
+        1,
+        10,
+        8400
+      ],
+      "threads": 4,
+      "num_tiles": 18,
+      "single_tile_median_ms": 17.141,
+      "single_tile_p95_ms": 17.311,
+      "full18_median_ms": 403.028,
+      "full18_p95_ms": 406.691
+    },
+    "pku_exp4_spd_pconv_scalenwd": {
+      "model_path": "weights\\best_v3_pku.onnx",
+      "size_mb": 7.1801,
+      "output_shape": [
+        1,
+        10,
+        8400
+      ],
+      "threads": 4,
+      "num_tiles": 18,
+      "single_tile_median_ms": 17.821,
+      "single_tile_p95_ms": 18.015,
+      "full18_median_ms": 413.374,
+      "full18_p95_ms": 415.925
+    },
+    "pku_ablation_spd_only": {
+      "model_path": "weights\\phase_a\\pku_ablation_spd_only_s0.onnx",
+      "size_mb": 12.2148,
+      "output_shape": [
+        1,
+        10,
+        8400
+      ],
+      "threads": 4,
+      "num_tiles": 18,
+      "single_tile_median_ms": 19.865,
+      "single_tile_p95_ms": 34.888,
+      "full18_median_ms": 720.633,
+      "full18_p95_ms": 738.67
+    },
+    "pku_ablation_spd_pconv_fullp5": {
+      "model_path": "weights\\phase_a\\pku_ablation_spd_pconv_fullp5_s0.onnx",
+      "size_mb": 12.0129,
+      "output_shape": [
+        1,
+        10,
+        8400
+      ],
+      "threads": 4,
+      "num_tiles": 18,
+      "single_tile_median_ms": 34.514,
+      "single_tile_p95_ms": 34.892,
+      "full18_median_ms": 710.631,
+      "full18_p95_ms": 729.696
+    }
+  }
+}

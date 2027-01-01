@@ -74,12 +74,26 @@ P1_GROUPS = [
 ]
 
 P2_MODELS = [
-    ("YOLOv5nu", "pku_sota_yolov5nu_s0"),
-    ("YOLOv8n (Exp 1, s0)", "pku_exp1_yolov8n_ciou_s0"),
-    ("YOLOv9t", "pku_sota_yolov9t_s0"),
-    ("YOLOv10n", "pku_sota_yolov10n_s0"),
-    ("YOLO11n", "pku_sota_yolo11n_s0"),
-    ("Ours Main (Exp 2, s0)", "pku_exp2_spd_pconv_ciou_s0"),
+    ("YOLOv5nu", "pku_sota_yolov5nu_s0", "pku_sota_yolov5nu"),
+    ("YOLOv8n (Exp 1, s0)", "pku_exp1_yolov8n_ciou_s0", "pku_exp1_yolov8n_ciou"),
+    ("YOLOv9t", "pku_sota_yolov9t_s0", "pku_sota_yolov9t"),
+    ("YOLOv10n", "pku_sota_yolov10n_s0", "pku_sota_yolov10n"),
+    ("YOLO11n", "pku_sota_yolo11n_s0", "pku_sota_yolo11n"),
+    ("Ours Main (Exp 2, s0)", "pku_exp2_spd_pconv_ciou_s0", "pku_exp2_spd_pconv_ciou"),
+]
+
+P2_MULTISEED_GROUPS = [
+    ("Exp 1: YOLOv8n + CIoU (Baseline)", "pku_exp1_yolov8n_ciou"),
+    ("YOLOv9t + CIoU", "pku_sota_yolov9t"),
+    ("YOLOv10n + CIoU", "pku_sota_yolov10n"),
+    ("Exp 2: SPD-PConv-SlimP5 + CIoU (Ours Main)", "pku_exp2_spd_pconv_ciou"),
+]
+
+INTERNAL_ABLATION_GROUPS = [
+    ("Step 0: YOLOv8n Baseline (原版 P5=1024)", "pku_exp1_yolov8n_ciou_s0", "pku_exp1_yolov8n_ciou"),
+    ("Step 1: +SPD Only (保留原版 C2f 与 P5=1024)", "pku_ablation_spd_only_s0", "pku_ablation_spd_only"),
+    ("Step 2: +SPD + PConv (保留原版 P5=1024)", "pku_ablation_spd_pconv_fullp5_s0", "pku_ablation_spd_pconv_fullp5"),
+    ("Step 3: +SPD + PConv + Slim-P5 (Exp 2 主模型)", "pku_exp2_spd_pconv_ciou_s0", "pku_exp2_spd_pconv_ciou"),
 ]
 
 
@@ -163,19 +177,30 @@ def summarize(eval_dir: Path, seeds: list[int], cpu_bench_path: Path | None, out
         "# Phase A (PKU-Market-PCB) 多种子稳健性与横向 SOTA 汇总报告",
         "",
         f"> 评测目录：`{eval_dir}` | 统计种子：`{seeds}` | 标准差口径：样本标准差 (`ddof=1`)",
-        "> CPU 延迟口径：仅使用本机固定 4 线程实测中位延迟，不使用 Colab 耗时。",
+        "> CPU 延迟口径：统一使用本机固定 4 线程 **Python ONNX Runtime (`CPUExecutionProvider`)** 实测中位延迟（单窗 640×640 / 整板 18 窗），不使用 Colab 耗时。",
         "",
         "## 1. P1 关键组 3 种子稳健性对比表",
         "",
-        "| 实验组 | ONNX (MB) | 本机 CPU 1窗/18窗 (ms) | Precision (%) | Recall (%) | mAP@0.5 (%) | mAP@0.5:0.95 (%) | `spur` AP@0.5 (%) | `spurious_copper` AP@0.5 (%) | 有效种子 |",
+        "| 实验组 | ONNX (MB) | 本机 CPU 4T (Python ORT) 1窗/18窗 (ms) | Precision (%) | Recall (%) | mAP@0.5 (%) | mAP@0.5:0.95 (%) | `spur` AP@0.5 (%) | `spurious_copper` AP@0.5 (%) | 有效种子 |",
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
 
     p1_records: dict[str, dict[int, dict]] = {}
+    exp2_raw_s123: dict | None = None
+    used_s123_clean = False
     for label, prefix in P1_GROUPS:
         p1_records[prefix] = {}
         for s in seeds:
             jpath = eval_dir / f"{prefix}_s{s}_eval.json"
+            # 主表对 Exp 2 seed=123 优先采用单一 L4 干净跑满的 s123_clean，同时保留旧 s123 用于脚注双版本披露
+            if prefix == "pku_exp2_spd_pconv_ciou" and s == 123:
+                clean_path = eval_dir / f"{prefix}_s123_clean_eval.json"
+                raw_data = load_eval_json(jpath)
+                if raw_data is not None:
+                    exp2_raw_s123 = extract_key_metrics(raw_data)
+                if clean_path.exists():
+                    jpath = clean_path
+                    used_s123_clean = True
             data = load_eval_json(jpath)
             if data is not None:
                 p1_records[prefix][s] = extract_key_metrics(data)
@@ -183,7 +208,10 @@ def summarize(eval_dir: Path, seeds: list[int], cpu_bench_path: Path | None, out
         recs = list(p1_records[prefix].values())
         size_mb = f"{recs[0]['size_mb']:.2f}" if recs and recs[0]["size_mb"] is not None else "—"
         lat_str = fmt_cpu_latency(cpu_bench, prefix)
-        done_seeds = ",".join(str(s) for s in seeds if s in p1_records[prefix]) or "无"
+        done_seeds = ",".join(
+            ("123(clean)" if (prefix == "pku_exp2_spd_pconv_ciou" and s == 123 and used_s123_clean) else str(s))
+            for s in seeds if s in p1_records[prefix]
+        ) or "无"
         lines.append(
             f"| {label} | {size_mb} | {lat_str} | "
             f"{fmt_mean_std([r['precision'] for r in recs])} | "
@@ -193,6 +221,15 @@ def summarize(eval_dir: Path, seeds: list[int], cpu_bench_path: Path | None, out
             f"{fmt_mean_std([r['spur_ap50'] for r in recs])} | "
             f"{fmt_mean_std([r['sc_ap50'] for r in recs])} | {done_seeds} |"
         )
+
+    if used_s123_clean and exp2_raw_s123 is not None:
+        raw_exp2_recs = [p1_records["pku_exp2_spd_pconv_ciou"][s] for s in seeds if s != 123 and s in p1_records["pku_exp2_spd_pconv_ciou"]] + [exp2_raw_s123]
+        lines.extend([
+            "",
+            "> **注（`Exp 2 seed=123` 跨硬件中断早停披露与双版本对照）**：",
+            f"> - 主表采用单一 L4 GPU 完整跑满 100 轮的 `s123_clean`（`mAP@0.5 = {p1_records['pku_exp2_spd_pconv_ciou'][123]['map50']:.2f}%`，`mAP@0.5:0.95 = {p1_records['pku_exp2_spd_pconv_ciou'][123]['map50_95']:.2f}%`，`spur AP@0.5 = {p1_records['pku_exp2_spd_pconv_ciou'][123]['spur_ap50']:.2f}%`），3 种子统计为 **`mAP@0.5 = {fmt_mean_std([r['map50'] for r in p1_records['pku_exp2_spd_pconv_ciou'].values()])}%`**、**`mAP@0.5:0.95 = {fmt_mean_std([r['map50_95'] for r in p1_records['pku_exp2_spd_pconv_ciou'].values()])}%`**。",
+            f"> - 原始旧档 `s123` 因宿舍断电预案在 T4 GPU 跑至 29 轮中断、次日切换 L4 续训后提前早停（`results.csv` 6.98 KB），实测为 `mAP@0.5 = {exp2_raw_s123['map50']:.2f}%`、`mAP@0.5:0.95 = {exp2_raw_s123['map50_95']:.2f}%`、`spur AP@0.5 = {exp2_raw_s123['spur_ap50']:.2f}%`；若纳入该跨硬件中断旧档，3 种子统计为 `mAP@0.5 = {fmt_mean_std([r['map50'] for r in raw_exp2_recs])}%`、`mAP@0.5:0.95 = {fmt_mean_std([r['map50_95'] for r in raw_exp2_recs])}%`。两版原始 JSON 均完整归档保留。",
+        ])
 
     # 成对差值与红线检查（按用户确认口径：平均提升、最小差值、标准差为主）
     exp1_map = p1_records["pku_exp1_yolov8n_ciou"]
@@ -247,9 +284,16 @@ def summarize(eval_dir: Path, seeds: list[int], cpu_bench_path: Path | None, out
             r = p1_records[prefix].get(s)
             if r is None:
                 continue
+            seed_tag = "123 (clean)" if (prefix == "pku_exp2_spd_pconv_ciou" and s == 123 and used_s123_clean) else str(s)
             lines.append(
-                f"| {label} | `{s}` | {r['precision']:.2f} | {r['recall']:.2f} | "
+                f"| {label} | `{seed_tag}` | {r['precision']:.2f} | {r['recall']:.2f} | "
                 f"{r['map50']:.2f} | {r['map50_95']:.2f} | {r['spur_ap50']:.2f} |"
+            )
+        if prefix == "pku_exp2_spd_pconv_ciou" and used_s123_clean and exp2_raw_s123 is not None:
+            lines.append(
+                f"| {label} (旧跨硬件中断档，作归因留档) | `123 (raw)` | {exp2_raw_s123['precision']:.2f} | "
+                f"{exp2_raw_s123['recall']:.2f} | {exp2_raw_s123['map50']:.2f} | "
+                f"{exp2_raw_s123['map50_95']:.2f} | {exp2_raw_s123['spur_ap50']:.2f} |"
             )
 
     # P2 横向对比表
@@ -257,17 +301,18 @@ def summarize(eval_dir: Path, seeds: list[int], cpu_bench_path: Path | None, out
         "",
         "## 2. P2 同口径横向 SOTA 对比表（PKU-Market-PCB, seed=0）",
         "",
-        "| 模型 | ONNX (MB) | 本机 CPU 1窗/18窗 (ms) | Precision (%) | Recall (%) | mAP@0.5 (%) | mAP@0.5:0.95 (%) | `spur` AP@0.5 (%) | 需补多种子? |",
+        "| 模型 | ONNX (MB) | 本机 CPU 4T (Python ORT) 1窗/18窗 (ms) | Precision (%) | Recall (%) | mAP@0.5 (%) | mAP@0.5:0.95 (%) | `spur` AP@0.5 (%) | 需补多种子? |",
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ])
 
     exp2_mean50 = float(np.mean([r["map50"] for r in exp2_map.values()])) if exp2_map else None
     exp2_mean95 = float(np.mean([r["map50_95"] for r in exp2_map.values()])) if exp2_map else None
 
-    for name, stem in P2_MODELS:
+    for name, stem, bench_key in P2_MODELS:
         data = load_eval_json(eval_dir / f"{stem}_eval.json")
+        lat_str = fmt_cpu_latency(cpu_bench, bench_key)
         if data is None:
-            lines.append(f"| {name} | — | {fmt_cpu_latency(cpu_bench, stem)} | — | — | — | — | — | 待评测 |")
+            lines.append(f"| {name} | — | {lat_str} | — | — | — | — | — | 待评测 |")
             continue
         r = extract_key_metrics(data)
         size_mb = f"{r['size_mb']:.2f}" if r["size_mb"] is not None else "—"
@@ -277,10 +322,102 @@ def summarize(eval_dir: Path, seeds: list[int], cpu_bench_path: Path | None, out
             close95 = exp2_mean95 is not None and (exp2_mean95 - r["map50_95"]) < 1.0
             need_more = "**是（差距<1.0%）**" if (close50 or close95) else "否"
         lines.append(
-            f"| {name} | {size_mb} | {fmt_cpu_latency(cpu_bench, stem)} | "
+            f"| {name} | {size_mb} | {lat_str} | "
             f"{r['precision']:.2f} | {r['recall']:.2f} | {r['map50']:.2f} | "
             f"{r['map50_95']:.2f} | {r['spur_ap50']:.2f} | {need_more} |"
         )
+
+    # P2 强竞争对手 3 种子正面对比表（YOLOv9t / YOLOv10n vs Exp 2 / Exp 1）
+    sota_multi_records: dict[str, dict[int, dict]] = {}
+    has_extra_sota = False
+    for _, prefix in P2_MULTISEED_GROUPS:
+        sota_multi_records[prefix] = {}
+        for s in seeds:
+            if prefix == "pku_exp2_spd_pconv_ciou" and s in p1_records[prefix]:
+                sota_multi_records[prefix][s] = p1_records[prefix][s]
+                continue
+            data = load_eval_json(eval_dir / f"{prefix}_s{s}_eval.json")
+            if data is not None:
+                sota_multi_records[prefix][s] = extract_key_metrics(data)
+                if prefix in ("pku_sota_yolov9t", "pku_sota_yolov10n") and s != 0:
+                    has_extra_sota = True
+
+    if has_extra_sota:
+        lines.extend([
+            "",
+            "## 3. P2 强竞争对手 3 种子正面对比表（YOLOv9t / YOLOv10n vs Exp 2 主模型）",
+            "",
+            "| 模型 | ONNX (MB) | 本机 CPU 4T (Python ORT) 1窗/18窗 (ms) | Precision (%) | Recall (%) | mAP@0.5 (%) | mAP@0.5:0.95 (%) | `spur` AP@0.5 (%) | `spurious_copper` AP@0.5 (%) | 有效种子 |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        ])
+        for label, prefix in P2_MULTISEED_GROUPS:
+            recs = list(sota_multi_records[prefix].values())
+            size_mb = f"{recs[0]['size_mb']:.2f}" if recs and recs[0]["size_mb"] is not None else "—"
+            lat_str = fmt_cpu_latency(cpu_bench, prefix)
+            done_seeds = ",".join(str(s) for s in seeds if s in sota_multi_records[prefix]) or "无"
+            lines.append(
+                f"| {label} | {size_mb} | {lat_str} | "
+                f"{fmt_mean_std([r['precision'] for r in recs])} | "
+                f"{fmt_mean_std([r['recall'] for r in recs])} | "
+                f"{fmt_mean_std([r['map50'] for r in recs])} | "
+                f"{fmt_mean_std([r['map50_95'] for r in recs])} | "
+                f"{fmt_mean_std([r['spur_ap50'] for r in recs])} | "
+                f"{fmt_mean_std([r['sc_ap50'] for r in recs])} | {done_seeds} |"
+            )
+
+        lines.extend([
+            "",
+            "### 强竞争对手单次种子原始明细（YOLOv9t / YOLOv10n）",
+            "",
+            "| 模型 | Seed | Precision (%) | Recall (%) | mAP@0.5 (%) | mAP@0.5:0.95 (%) | `spur` AP@0.5 (%) |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+        ])
+        for label, prefix in [("YOLOv9t + CIoU", "pku_sota_yolov9t"), ("YOLOv10n + CIoU", "pku_sota_yolov10n")]:
+            for s in seeds:
+                r = sota_multi_records[prefix].get(s)
+                if r is None:
+                    continue
+                lines.append(
+                    f"| {label} | `{s}` | {r['precision']:.2f} | {r['recall']:.2f} | "
+                    f"{r['map50']:.2f} | {r['map50_95']:.2f} | {r['spur_ap50']:.2f} |"
+                )
+
+        # 成对差值（Exp 2 vs YOLOv9t / YOLOv10n）
+        lines.extend(["", "### 强竞争对手成对差值（Exp 2 主模型 vs YOLOv9t / YOLOv10n）", ""])
+        for comp_name, comp_prefix in [("YOLOv9t", "pku_sota_yolov9t"), ("YOLOv10n", "pku_sota_yolov10n")]:
+            comp_map = sota_multi_records[comp_prefix]
+            c_seeds = [s for s in seeds if s in exp2_map and s in comp_map]
+            if c_seeds:
+                d50 = [exp2_map[s]["map50"] - comp_map[s]["map50"] for s in c_seeds]
+                d95 = [exp2_map[s]["map50_95"] - comp_map[s]["map50_95"] for s in c_seeds]
+                lines.append(
+                    f"- **Exp 2 vs {comp_name}**（种子 `{c_seeds}`）："
+                    f"`ΔmAP@0.5` = `{[round(x, 2) for x in d50]}`（平均 **`{np.mean(d50):+.2f}%`**，最小 `{np.min(d50):+.2f}%`） | "
+                    f"`ΔmAP@0.5:0.95` = `{[round(x, 2) for x in d95]}`（平均 **`{np.mean(d95):+.2f}%`**，最小 `{np.min(d95):+.2f}%`）"
+                )
+
+    # 4. Exp 2 内部三组件阶梯拆解消融表 (seed=0)
+    internal_loaded = []
+    for label, stem, bench_key in INTERNAL_ABLATION_GROUPS:
+        data = load_eval_json(eval_dir / f"{stem}_eval.json")
+        if data is not None:
+            internal_loaded.append((label, bench_key, extract_key_metrics(data)))
+    if len(internal_loaded) >= 3:
+        lines.extend([
+            "",
+            "## 4. Exp 2 内部三组件阶梯拆解消融表（PKU-Market-PCB, seed=0）",
+            "",
+            "| 拆解阶梯配置 | ONNX (MB) | 本机 CPU 4T (Python ORT) 1窗/18窗 (ms) | Precision (%) | Recall (%) | mAP@0.5 (%) | mAP@0.5:0.95 (%) | `spur` AP@0.5 (%) | `spurious_copper` AP@0.5 (%) |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        ])
+        for label, bench_key, r in internal_loaded:
+            size_mb = f"{r['size_mb']:.2f}" if r["size_mb"] is not None else "—"
+            lat_str = fmt_cpu_latency(cpu_bench, bench_key)
+            lines.append(
+                f"| {label} | {size_mb} | {lat_str} | "
+                f"{r['precision']:.2f} | {r['recall']:.2f} | {r['map50']:.2f} | "
+                f"{r['map50_95']:.2f} | {r['spur_ap50']:.2f} | {r['sc_ap50']:.2f} |"
+            )
 
     report = "\n".join(lines) + "\n"
     if out_md:
