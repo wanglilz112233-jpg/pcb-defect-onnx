@@ -32,3 +32,7 @@ Thumbs.db
 # 本地 Agent 规则与技能配置（不提交公开仓库）
 .agents/
 AGENTS.md
+
+# 私有学习讲义（仅本地保留，不公开推送）
+paper/原理讲义.md
+paper/原理讲义.docx
