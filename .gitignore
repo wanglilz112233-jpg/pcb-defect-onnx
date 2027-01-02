@@ -28,3 +28,7 @@ cpp/dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 本地 Agent 规则与技能配置（不提交公开仓库）
+.agents/
+AGENTS.md

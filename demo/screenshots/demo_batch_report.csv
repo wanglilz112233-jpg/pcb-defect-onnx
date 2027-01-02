@@ -1,0 +1,17 @@
+﻿=== PCB 缺陷检测汇总统计 ===
+检测图片总数,不良品图数(NG),良品图数(OK),缺陷率(%),检出缺陷总数,单图平均耗时(ms)
+3,2,1,66.67,5,220.87
+
+=== 逐图汇总表 ===
+文件名,分辨率,滑窗数,判定,缺陷总数,单图耗时(ms),missing_hole(缺孔),mouse_bite(鼠咬),open_circuit(开路),short(短路),spur(杂铜/毛刺),spurious_copper(余铜)
+01_full_board_missing_hole.jpg,3034x1586,18,NG,3,399.31,3,0,0,0,0,0
+02_roi_defect_area.jpg,1280x960,6,NG,2,131.71,2,0,0,0,0,0
+03_roi_normal_ok.jpg,1280x960,6,OK,0,131.60,0,0,0,0,0,0
+
+=== 逐框检测明细 ===
+文件名,缺陷类别(EN),缺陷类别(CN),置信度,x1,y1,x2,y2
+01_full_board_missing_hole.jpg,missing_hole,缺孔,0.7954,2640,473,2702,537
+01_full_board_missing_hole.jpg,missing_hole,缺孔,0.7864,2073,571,2141,630
+01_full_board_missing_hole.jpg,missing_hole,缺孔,0.7693,1336,738,1397,802
+02_roi_defect_area.jpg,missing_hole,缺孔,0.8049,940,274,1002,338
+02_roi_defect_area.jpg,missing_hole,缺孔,0.7626,371,372,441,431
