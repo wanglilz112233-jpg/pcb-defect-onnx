@@ -43,15 +43,17 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path weights, outputs, pcb_infer_win64 | Out-Null
-          curl.exe -L --retry 3 -o weights/best.onnx https://github.com/wanglilz112233-jpg/pcb-defect-onnx/releases/download/v1.0.0/best.onnx
-          curl.exe -L --retry 3 -o weights/best.pt https://github.com/wanglilz112233-jpg/pcb-defect-onnx/releases/download/v1.0.0/best.pt
+          curl.exe -fL --retry 3 -o weights/smoke_test.onnx https://github.com/wanglilz112233-jpg/pcb-defect-onnx/releases/download/v3.0.0/best_v3_arch_only_pku.onnx
+          if ($LASTEXITCODE -ne 0) {
+            curl.exe -fL --retry 3 -o weights/smoke_test.onnx https://github.com/wanglilz112233-jpg/pcb-defect-onnx/releases/download/v1.0.0/best.onnx
+          }
 
           Copy-Item "cpp/build/Release/*.exe" -Destination "pcb_infer_win64" -Force
           Copy-Item "cpp/build/Release/*.dll" -Destination "pcb_infer_win64" -Force
           Get-ChildItem pcb_infer_win64
 
-          ./pcb_infer_win64/pcb_infer.exe --model weights/best.onnx --image assets/samples/sample_missing_hole.jpg --mode full --save outputs/ci_cpp_full.jpg --warmup 3 --runs 10
-          ./pcb_infer_win64/pcb_infer.exe --model weights/best.onnx --image assets/samples/sample_missing_hole.jpg --mode fusion --tile-w 2048 --tile-h 1080 --overlap 0.25 --save outputs/ci_cpp_fusion.jpg --warmup 2 --runs 5
+          ./pcb_infer_win64/pcb_infer.exe --model weights/smoke_test.onnx --image assets/samples/sample_missing_hole.jpg --mode full --save outputs/ci_cpp_full.jpg --warmup 3 --runs 10
+          ./pcb_infer_win64/pcb_infer.exe --model weights/smoke_test.onnx --image assets/samples/sample_missing_hole.jpg --mode fusion --tile-w 2048 --tile-h 1080 --overlap 0.25 --save outputs/ci_cpp_fusion.jpg --warmup 2 --runs 5
 
           if (-not (Test-Path outputs/ci_cpp_full.jpg)) { throw "Missing full mode output image!" }
           if (-not (Test-Path outputs/ci_cpp_fusion.jpg)) { throw "Missing fusion mode output image!" }
@@ -74,7 +76,7 @@ jobs:
           $tag = "${{ github.ref_name }}"
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag pcb_infer_win64.zip weights/best.onnx weights/best.pt --title "$tag 大图切片融合与 C++17 独立部署版" --notes "包含免安装 Windows x64 C++ 推理程序包 (pcb_infer_win64.zip) 及 YOLOv8n 模型权重 (best.onnx / best.pt)。"
+            gh release create $tag pcb_infer_win64.zip --title "$tag C++17 独立部署包" --notes "包含免安装 Windows x64 C++ 推理程序包 (pcb_infer_win64.zip)。模型权重由维护者单独校验上传。"
           } else {
-            gh release upload $tag pcb_infer_win64.zip weights/best.onnx weights/best.pt --clobber
+            gh release upload $tag pcb_infer_win64.zip --clobber
           }
